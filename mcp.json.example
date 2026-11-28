@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "solidworks-cad": {
+      "command": "C:\path\to\solidworks-cad-mcp\.venv\Scripts\python.exe",
+      "args": ["C:\path\to\solidworks-cad-mcp\mcp\sw_mcp_server.py"],
+      "env": {
+        "PYTHONUTF8": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "SW_STATE_DIR": "C:\path\to\solidworks-cad-mcp\.state",
+        "SW_OUT_DIR": "C:\path\to\solidworks-cad-mcp\output"
+      }
+    }
+  }
+}

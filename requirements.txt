@@ -1,0 +1,2 @@
+# SolidWorks COM 访问（必须）
+pywin32>=306
