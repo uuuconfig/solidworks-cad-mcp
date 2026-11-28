@@ -20,7 +20,17 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+
+# 中文输出：先切控制台代码页到 65001，再把 PS 的输出编码对齐成 UTF-8。
+# 只设 [Console]::OutputEncoding 而不改 chcp 的话，在没有 BOM 的 GBK 控制台里
+# 中文会显示成乱码（UTF-8 字节被当成 GBK 解）。
+try {
+    if ($Host.Name -eq "ConsoleHost") { cmd /c "chcp 65001 >nul" 2>$null | Out-Null }
+} catch { }
+try {
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+    $OutputEncoding = [Console]::OutputEncoding
+} catch { }
 
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ServerPy = Join-Path $RepoRoot "mcp\sw_mcp_server.py"
