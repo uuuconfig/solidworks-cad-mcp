@@ -4,7 +4,7 @@
 
 不是"生成代码让你自己跑"，是 AI 拿到工具后**真的操作 SolidWorks 窗口建模**，每一步都回读体积/特征数与理论值对账。
 
-- 31 个工具，覆盖建模全链路
+- 34 个工具，覆盖建模全链路（含旋转体、偏移基准面、草图圆弧）
 - 纯 Windows + COM，不需要 SolidWorks 插件、不需要联网
 - 服务端只有一个 Python 进程，常驻复用 COM 连接（冷启动 60~120s 只付一次）
 - 已实测：按机械图纸从零建出一台 42 步进电机（机身 42.3×42.3×37、Ø22 止口、Ø5 D 形轴、4-M3、PH-6P 接线座），体积 68,052.38 mm³ 与理论值逐项吻合
@@ -99,7 +99,7 @@ py -3 -m pip install pywin32
 
 ---
 
-## 3. 工具清单（31 个）
+## 3. 工具清单（34 个）
 
 | 阶段 | 工具 | 说明 |
 |---|---|---|
@@ -108,8 +108,10 @@ py -3 -m pip install pywin32
 | | `sw_lock` | 实例锁，多客户端并发时防冲突 |
 | | `sw_show_window` | 把 SW 窗口前置 |
 | 文档 | `sw_new_part` / `sw_open` / `sw_list_docs` / `sw_close` | 零件生命周期 |
-| 草图 | `sw_sketch` | 在基准面或实体面上画 `rect` / `circle` / `line` / `polyline` / `centerline` |
+| 草图 | `sw_sketch` | 在基准面或实体面上画 `rect` / `circle` / `line` / `polyline` / `arc` / `centerline` |
+| 基准 | `sw_plane` | 创建偏移基准面，随后 `sw_sketch(plane=返回名)` 直接用 |
 | 实体 | `sw_extrude` | 拉伸凸台 |
+| | `sw_revolve` | 旋转凸台（回转体：轴/盘/法兰），自带绕错轴防呆校验 |
 | | `sw_cut` | 拉伸切除（返回实测切深） |
 | | `sw_hole` / `sw_hole_linear` / `sw_hole_circle` | 单孔 / 排孔 / 圆周孔 |
 | 螺纹 | `sw_helix` / `sw_sweep_cut` | 螺旋线 + 扫掠切除（做螺纹） |
@@ -122,6 +124,7 @@ py -3 -m pip install pywin32
 | | `sw_drawing` | 出工程图（三视图 + 轴测） |
 | | `sw_export` | 导出 STEP / IGES / STL / PDF / DXF |
 | | `sw_screenshot` | 截图（`view=iso/front/top/right/back`，`clean=true` 隐藏基准面） |
+| 维护 | `sw_cleanup` | 大扫除：删失败操作留下的孤儿草图、隐藏自建基准面（`dry_run=true` 预览） |
 | 逃生舱 | `sw_run_script` | 跑任意 Python 脚本，可直接 `import swapi` 调底层 API |
 
 每个建模类工具的回执都带体积对账字段：`added_mm3` / `removed_mm3` / `cut_depth_measured_mm` / `volume_mm3` / `features`。**看回执里的数字，不要只看 `ok`。**
@@ -147,6 +150,10 @@ py -3 -m pip install pywin32
 3. **多轮廓一次切除不稳定。** 多个孔/槽请拆成逐个单独切除，或改用"加料"（长出针/凸台）表达。
 4. **`sw_save` 只信任 `sw_status` 读回的材料名**，不要相信传入值回显。
 5. 报错时先 `sw_status`，再看 `hint` / `next` 字段，里面有可执行建议。
+6. **回转体轮廓不能横跨旋转轴**（轴穿过剖面 = 非法，API 静默拒绝）。
+   画圆管时让剖面完全落在轴的一侧（如径向 y∈[10,30]、轴向 x∈[±5]）。
+7. `arc` 与 polyline 拼轮廓时不用手动闭合——只要折线两端搭在圆弧端点
+   上，服务端会自动抑制 polyline 的补线，避免画出重合弦线。
 
 完整建模规范见 [`docs/solidworks-modeling.md`](docs/solidworks-modeling.md)（17k 字，含各特征的参数语义、坐标系约定、失败诊断表）。
 

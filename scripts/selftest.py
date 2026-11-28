@@ -141,7 +141,8 @@ def run_quick(cli):
     tools = cli.call("tools/list").get("tools", [])
     names = [t["name"] for t in tools]
     expect = ["sw_status", "sw_launch", "sw_new_part", "sw_sketch", "sw_extrude",
-              "sw_cut", "sw_hole", "sw_save", "sw_screenshot", "sw_export", "sw_run_script"]
+              "sw_cut", "sw_hole", "sw_save", "sw_screenshot", "sw_export",
+              "sw_run_script", "sw_revolve", "sw_plane", "sw_cleanup"]
     miss = [e for e in expect if e not in names]
     if miss:
         print("%s tools/list: 共 %d 个，缺少 %s" % (FAIL, len(names), miss))

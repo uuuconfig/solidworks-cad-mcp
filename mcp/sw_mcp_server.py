@@ -92,7 +92,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 SERVER_NAME = "solidworks-cad"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.1.0"
 PROTOCOL_VERSION = "2024-11-05"
 
 _EXE_HINT = os.environ.get("SW_EXE") or r"D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SLDWORKS.exe"
@@ -154,6 +154,7 @@ def _err(code: str, message: str, hint: str = "") -> dict:
 _TITLES = {
     "sw_status": "查看状态", "sw_launch": "启动 SW", "sw_kill": "强杀 SW",
     "sw_new_part": "新建零件", "sw_sketch": "画草图", "sw_extrude": "拉伸",
+    "sw_plane": "建偏移面", "sw_revolve": "旋转成体",
     "sw_cut": "切除", "sw_hole": "打孔", "sw_save": "保存",
     "sw_drawing": "出工程图", "sw_export": "导出", "sw_show_window": "前置窗口",
     "sw_screenshot": "截图", "sw_open": "打开文档", "sw_list_docs": "列出文档",
@@ -163,6 +164,7 @@ _TITLES = {
     "sw_mirror": "镜像", "sw_pattern_linear": "线性阵列",
     "sw_pattern_circular": "圆阵列", "sw_hole_circle": "圆周孔",
     "sw_hole_linear": "排孔", "sw_lock": "实例锁", "sw_run_script": "跑脚本",
+    "sw_cleanup": "大扫除",
 }
 
 # 只读工具：客户端可据此提示"这个调用不改模型"
@@ -180,7 +182,7 @@ _GROUP_ORDER = (
     # ② 文档
     "sw_new_part", "sw_open", "sw_list_docs", "sw_close",
     # ③ 草图 → 实体
-    "sw_sketch", "sw_extrude", "sw_cut", "sw_hole",
+    "sw_sketch", "sw_plane", "sw_extrude", "sw_revolve", "sw_cut", "sw_hole",
     "sw_hole_circle", "sw_hole_linear",
     # ④ 螺纹 / 扫掠
     "sw_helix", "sw_sweep_cut",
@@ -190,7 +192,8 @@ _GROUP_ORDER = (
     "sw_chamfer", "sw_fillet", "sw_mirror",
     "sw_pattern_linear", "sw_pattern_circular",
     # ⑦ 输出与逃生舱
-    "sw_save", "sw_drawing", "sw_export", "sw_screenshot", "sw_run_script",
+    "sw_save", "sw_drawing", "sw_export", "sw_screenshot",
+    "sw_cleanup", "sw_run_script",
 )
 
 _TYPE_ALIASES = {
@@ -1376,6 +1379,7 @@ class SolidWorksServer:
         n = 0
         detail = []
         area = 0.0                     # 轮廓面积 mm²（供 cut 反算实测切深）
+        arc_pts = []                   # 已画圆弧的端点（mm），用于闭合判定
         for s in (a.get("shapes") or []):
             kind = str(s.get("type") or "").lower()
             if kind == "rect":
@@ -1390,18 +1394,42 @@ class SolidWorksServer:
                 m.line(float(s["x1"]), float(s["y1"]), float(s["x2"]), float(s["y2"]))
             elif kind == "polyline":
                 pts = [tuple(map(float, p)) for p in s["points"]]
-                m.polyline(pts, bool(s.get("close", True)))
-                if s.get("close", True) and len(pts) >= 3:
+                close = bool(s.get("close", True))
+                # 【圆弧闭合判定】折线两端都已搭在圆弧端点上（圆弧把轮廓
+                # 封住了）→ 禁用自动闭合。否则 polyline 会再画一条与圆弧
+                # 重合的弦线，轮廓自相交，extrude/cut 必失败（真机实测）。
+                if close and arc_pts and len(pts) >= 2:
+                    def _touches_arc_end(p):
+                        return any(abs(p[0] - q[0]) + abs(p[1] - q[1]) < 0.05
+                                   for q in arc_pts)
+                    if _touches_arc_end(pts[0]) and _touches_arc_end(pts[-1]):
+                        close = False
+                m.polyline(pts, close)
+                if close and len(pts) >= 3:
                     _s = 0.0
                     for i in range(len(pts)):
                         x1, y1 = pts[i]
                         x2, y2 = pts[(i + 1) % len(pts)]
                         _s += x1 * y2 - x2 * y1
                     area += abs(_s) / 2.0
+            elif kind == "arc":
+                rr = float(s["r"])
+                sd, ed = float(s.get("start_deg", 0)), float(s.get("end_deg", 90))
+                cx0, cy0 = float(s.get("cx", 0)), float(s.get("cy", 0))
+                m.arc(cx0, cy0, rr, sd, ed)
+                # 记录端点，供后续 polyline 的闭合判定
+                a0, a1 = math.radians(sd), math.radians(ed)
+                arc_pts.append((cx0 + rr * math.cos(a0), cy0 + rr * math.sin(a0)))
+                arc_pts.append((cx0 + rr * math.cos(a1), cy0 + rr * math.sin(a1)))
+                # 面积贡献：按扇形近似（弧+到圆心的两条线围成的扇区）。
+                # 作为切深估算足够；真实闭合轮廓面积以体积对账为准。
+                _d = (ed - sd) % 360.0
+                area += 0.5 * math.radians(_d) * rr * rr
             elif kind == "centerline":
                 m.centerline(float(s["x1"]), float(s["y1"]), float(s["x2"]), float(s["y2"]))
             else:
-                raise ValueError("不认识的 shape.type: %r（支持 rect/circle/line/polyline/centerline）" % (kind,))
+                raise ValueError("不认识的 shape.type: %r（支持 rect/circle/line/"
+                                 "polyline/arc/centerline）" % (kind,))
             n += 1
             detail.append(kind)
         # ── 【新增 2026-11-28】把轮廓面积和【草图真实挂载面】回传 ──────────
@@ -1691,12 +1719,15 @@ class SolidWorksServer:
             elif kind == "polyline":
                 m.polyline([tuple(map(float, p)) for p in s["points"]],
                            bool(s.get("close", True)))
+            elif kind == "arc":
+                m.arc(float(s.get("cx", 0)), float(s.get("cy", 0)), float(s["r"]),
+                      float(s.get("start_deg", 0)), float(s.get("end_deg", 90)))
             elif kind == "centerline":
                 m.centerline(float(s["x1"]), float(s["y1"]),
                              float(s["x2"]), float(s["y2"]))
             else:
                 raise ValueError("不认识的 shape.type: %r（支持 rect/circle/line/"
-                                 "polyline/centerline）" % (kind,))
+                                 "polyline/arc/centerline）" % (kind,))
             kinds.append(kind)
         return kinds
 
@@ -1717,6 +1748,209 @@ class SolidWorksServer:
         except Exception as e:
             out["body_box_mm"] = {"error": repr(e)}
         return out
+
+    def t_revolve(self, a):
+        """旋转凸台：当前草图（轮廓 + centerline 旋转轴）绕轴旋转成实体。
+
+        底层 m.revolve 自带【绕错轴防呆】（包围盒形态校验）与多签名重试，
+        这里只负责事务（体积对账）与参数透传。
+        """
+        self._require_lock()
+        m = self._ensure_model()
+        self._close_sketch_if_open()
+        angle = float(a.get("angle_deg", 360))
+        expect = a.get("expect")
+        expect_cyl = None
+        if isinstance(expect, (list, tuple)) and len(expect) == 2:
+            expect_cyl = (float(expect[0]), float(expect[1]))
+        with self._feature_txn("旋转", expect="add") as tx:
+            m.revolve(angle_deg=angle, cut=False, expect_cylinder=expect_cyl)
+        out = {"ok": True, "angle_deg": angle, "new_features": tx.new}
+        if tx.dv is not None:
+            out["added_mm3"] = round(-tx.dv, 4)
+        try:
+            out["body_box_mm"] = m.body_box_mm()
+        except Exception as e:
+            out["body_box_mm"] = {"error": repr(e)}
+        return out
+
+    def t_plane(self, a):
+        """创建偏移基准面。成功后 sw_sketch 直接传 plane=<返回的 plane 名>。"""
+        self._require_lock()
+        m = self._ensure_model()
+        self._close_sketch_if_open()
+        base = str(a.get("base_plane") or "Front Plane")
+        off = float(a.get("offset_mm", 0))
+        res = m._make_offset_plane(base, off)
+        if not res.get("ok"):
+            return {"ok": False, "code": "OP_FAILED",
+                    "error": res.get("error") or "InsertRefPlane 失败",
+                    "hint": "换一个 base_plane，或减小/反向 offset_mm 重试",
+                    "detail": res}
+        out = {"ok": True, "plane": res.get("name"),
+               "base_plane": base, "offset_mm": off}
+        # 验证新面能按名选中（select_plane 已支持动态面名）——
+        # 能选中 = 下一步 sw_sketch(plane=名) 才可靠，提前把话说死。
+        try:
+            if m.select_plane(res.get("name")):
+                out["sketch_ready"] = True
+                try:
+                    m.model.ClearSelection2(True)
+                except Exception:
+                    pass
+            else:
+                out["sketch_ready"] = False
+                out["hint"] = ("面已建出但按名选不中；先 sw_faces 看面，或用 "
+                               "sw_run_script 走 begin_sketch_on_feature 兜底")
+        except Exception as e:
+            out["sketch_ready"] = None
+            out["select_error"] = repr(e)
+        return out
+
+    def _sketch_seg_count(self, feat):
+        """特征是不是草图特征；是则返回段数，不是返回 None。
+
+        必须走 _com_get：GetSpecificFeature2 在晚绑定下是【属性】，
+        直接加括号调用会 TypeError("tuple not callable") → 被吞成 None，
+        所有草图都会被误判为"非草图"（真机实测踩过）。
+        """
+        if feat is None:
+            return None
+        try:
+            s = self.swapi._com_get(feat, "GetSpecificFeature2")
+        except Exception:
+            try:
+                s = feat.GetSpecificFeature2
+                if callable(s):
+                    s = s()
+            except Exception:
+                return None
+        if s is None:
+            return None
+        try:
+            segs = self.swapi._com_get(s, "GetSketchSegments")
+            return 0 if segs is None else len(segs)
+        except Exception:
+            pass
+        try:
+            return int(self.swapi._com_get(s, "GetSketchSegmentCount2"))
+        except Exception:
+            pass
+        try:
+            if hasattr(s, "GetSketchSegments"):
+                segs = s.GetSketchSegments()
+                return 0 if segs is None else len(segs)
+        except Exception:
+            pass
+        return None
+
+    # 不会消费草图的特征树节点类型（本机 SW2026 实测词汇表：
+    # 草图特征 = ProfileFeature，拉伸凸台 = Extrusion）
+    _NON_CONSUMER_TYPES = {
+        "ProfileFeature", "Sketch", "RefPlane", "RefAxis",
+        "OriginProfileFeature", "HistoryFolder", "FavoriteFolder",
+        "SelectionSetFolder", "SensorFolder", "DocsFolder", "DetailCabinet",
+        "InkMarkupFolder", "EnvFolder", "SolidBodyFolder",
+        "SurfaceBodyFolder", "CommentsFolder", "EqnFolder",
+        "MaterialFolder", "ConfigTableFolder",
+    }
+
+    _BUILTIN_PLANE_KEYS = ("Front", "前视", "Top", "上视", "俯视", "Right", "右视",
+                           "Back", "后视", "Bottom", "下视", "Left", "左视")
+
+    def t_cleanup(self, a):
+        """大扫除：删掉失败切除留下的孤儿草图，隐藏自建的偏移基准面。
+
+        孤儿判定（树序启发式）：草图特征在其【之后】不存在任何消费型
+        特征（Extrusion/Cut/Revolution/...）→ 孤儿。
+        被消费过的草图绝不会动 —— 本机 IFeature 没有 GetConsumers 成员
+        （实测 -2147352573），树序是唯一可靠信号：SW 总把消费草图的特征
+        紧跟在被消费草图后面。
+
+        dry_run=true 只报告不动手，先看清单再删。
+        """
+        self._require_lock()
+        m = self._ensure_model()
+        dry = bool(a.get("dry_run", False))
+        consumed = set(getattr(m, "_consumed_sketches", None) or [])
+        active = None
+        try:
+            sk = m.skm.ActiveSketch
+            active = str(sk.Name) if sk is not None else None
+        except Exception:
+            pass
+
+        _cg = self.swapi._com_get
+        feats = []
+        try:
+            for f in (m.fm.GetFeatures(True) or []):
+                try:
+                    feats.append((str(_cg(f, "Name")),
+                                  str(_cg(f, "GetTypeName2")),
+                                  self._sketch_seg_count(f)))
+                except Exception:
+                    feats.append(("", "", None))
+        except Exception as e:
+            return {"ok": False, "code": "COM_UNSUPPORTED",
+                    "error": "枚举特征树失败: %r" % (e,),
+                    "hint": "调 sw_status 看连接状态后重试"}
+
+        orphans, planes = [], []
+        for i, (fname, ftype, segs) in enumerate(feats):
+            # 只把「ProfileFeature」类型的草图特征当孤儿候选。
+            # 原点（OriginProfileFeature）的 GetSpecificFeature2 也返回带
+            # 3 段的基准草图，若不按类型守卫会被误删（真机踩过）。
+            if (ftype == "ProfileFeature" and segs is not None
+                    and fname not in consumed and fname != active):
+                later_consumer = any(t not in self._NON_CONSUMER_TYPES
+                                     for (_n, t, _s) in feats[i + 1:])
+                if not later_consumer:
+                    orphans.append((fname, segs))
+            if ftype == "RefPlane" and fname:
+                if not any(k in fname for k in self._BUILTIN_PLANE_KEYS):
+                    planes.append(fname)
+
+        out = {"ok": True, "orphan_sketches": [o[0] for o in orphans],
+               "stray_planes": planes, "dry_run": dry}
+        if dry:
+            out["note"] = "dry_run 预览，未做任何改动。去掉 dry_run 再调一次即执行。"
+            return out
+
+        deleted, delete_fail = [], []
+        for fname, _segs in orphans:
+            try:
+                m.model.ClearSelection2(True)
+                if m.model.SelectByID(fname, "SKETCH", 0.0, 0.0, 0.0):
+                    m.model.EditDelete()
+                    deleted.append(fname)
+                else:
+                    delete_fail.append(fname)
+            except Exception as e:
+                delete_fail.append("%s(%r)" % (fname, e))
+        hidden, hide_fail = [], []
+        for fname in planes:
+            try:
+                m.model.ClearSelection2(True)
+                if m.model.SelectByID(fname, "PLANE", 0.0, 0.0, 0.0):
+                    m.model.BlankRefGeom()
+                    hidden.append(fname)
+                else:
+                    hide_fail.append(fname)
+            except Exception as e:
+                hide_fail.append("%s(%r)" % (fname, e))
+        try:
+            m.model.ClearSelection2(True)
+        except Exception:
+            pass
+        out.update({"deleted_sketches": deleted, "hidden_planes": hidden})
+        if delete_fail:
+            out["delete_fail"] = delete_fail
+        if hide_fail:
+            out["hide_fail"] = hide_fail
+        if not deleted and not hidden:
+            out["note"] = "没有需要清理的东西（特征树已经是干净的）。"
+        return out
+
 
     def t_cut(self, a):
         self._require_lock()
@@ -2967,22 +3201,37 @@ class SolidWorksServer:
                             S({"material": P("string", "材质名，如 普通碳钢 / 45 / 6061。不传则自动挑"),
                                "density": P("number", "密度 kg/m^3，一般不用传")})),
             "sw_sketch": (self.t_sketch,
-                          "在基准面或实体面上开始草图并绘制图元（矩形/圆/直线/多段线/中心线）。"
+                          "在基准面或实体面上开始草图并绘制图元（矩形/圆/直线/多段线/圆弧/中心线）。"
                           "单位 mm。画完不自动拉伸，接 sw_extrude 或 sw_cut。",
-                          S({"plane": P("string", "基准面：Front Plane / Top Plane / Right Plane，默认 Front Plane"),
+                          S({"plane": P("string", "基准面：Front Plane / Top Plane / Right Plane"
+                                        " 或 sw_plane 建出的面名，默认 Front Plane"),
                              "face_point": P("array", "改为在实体面上画草图时，给面上一点 [x,y,z]（mm）",
                                              items={"type": "number"}),
                              "shapes": P("array", "图元数组。rect{cx,cy,w,h} / circle{cx,cy,r} / "
                                                   "line{x1,y1,x2,y2} / polyline{points:[[x,y]...],close} / "
+                                                  "arc{cx,cy,r,start_deg,end_deg}（逆时针，+X 为 0°）/ "
                                                   "centerline{x1,y1,x2,y2}",
                                          items={"type": "object"}),
                              "end": P("boolean", "画完立即结束草图，默认 false")},
                             ["shapes"])),
+            "sw_plane": (self.t_plane,
+                         "创建偏移基准面（离某基准面 offset_mm 的新面，负值反向）。"
+                         "成功后 sw_sketch 直接传 plane=<返回的 plane 名> 即可在新面上画图。",
+                         S({"base_plane": P("string", "基准面，默认 Front Plane"),
+                            "offset_mm": P("number", "沿面法向偏移 mm，负值反向")},
+                           ["offset_mm"])),
             "sw_extrude": (self.t_extrude,
                            "把当前草图拉伸成实体（若草图还没结束会自动结束）。",
                            S({"depth": P("number", "拉伸深度 mm"),
                               "symmetric": P("boolean", "两侧对称拉伸，默认 false"),
                               "draft_deg": P("number", "拔模角度，默认 0")}, ["depth"])),
+            "sw_revolve": (self.t_revolve,
+                           "把当前草图旋转成实体（回转体：轴/盘/法兰用这个）。"
+                           "草图需含轮廓 + centerline 旋转轴；底层带绕错轴防呆校验，"
+                           "产出不像回转体会直接报错而不是静默给错几何。",
+                           S({"angle_deg": P("number", "旋转角度，默认 360"),
+                              "expect": P("array", "已知期望圆柱参数 [直径_mm, 长度_mm] 时传入做精确校验",
+                                          items={"type": "number"})})),
             "sw_cut": (self.t_cut,
                        "用当前草图做切除。草图需画在实体面上（sw_sketch 传 face_point）。",
                        S({"depth": P("number", "切除深度 mm，默认 10"),
@@ -3169,6 +3418,10 @@ class SolidWorksServer:
                               S({"path": P("string", "脚本路径"),
                                  "args": P("array", "传给脚本的额外参数", items={"type": "string"}),
                                  "timeout_s": P("number", "超时秒数，默认 900")}, ["path"])),
+            "sw_cleanup": (self.t_cleanup,
+                           "大扫除：删除失败操作留下的孤儿草图、隐藏自建的偏移基准面。"
+                           "被特征消费过的草图绝不会删。先 dry_run=true 预览清单再执行。",
+                           S({"dry_run": P("boolean", "只预览不执行，默认 false")})),
         }
 
     def tool_specs(self):

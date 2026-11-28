@@ -8756,19 +8756,26 @@ class SWModel:
 
         Returns: bool（True=已选中基准面）
         """
-        if name not in _PLANES:
-            raise ValueError(f"unknown plane {name!r}; use {_PLANES}")
-
-        # 常见命名变体：英文、中文、以及带/不带 " Plane" 后缀
-        _ALIAS = {
-            "Front Plane": ["Front Plane", "前视基准面", "前视", "Front", "FrontPlane"],
-            "Back Plane":  ["Back Plane", "后视基准面", "后视", "Back", "BackPlane"],
-            "Top Plane":   ["Top Plane", "上视基准面", "俯视基准面", "上视", "Top", "TopPlane"],
-            "Bottom Plane":["Bottom Plane", "下视基准面", "下视", "Bottom", "BottomPlane"],
-            "Right Plane": ["Right Plane", "右视基准面", "右视", "Right", "RightPlane"],
-            "Left Plane":  ["Left Plane", "左视基准面", "左视", "Left", "LeftPlane"],
-        }
-        cands = _ALIAS.get(name, [name])
+        # ── 【动态基准面支持】sw_plane 建的"基准面1"/"Plane1" 不在别名表 ──
+        # 旧行为：不在 _PLANES 里直接 raise，导致偏移基准面建成后
+        #   begin_sketch(plane="基准面1") 无法使用（只能靠 begin_sketch_on_feature）。
+        # 新行为：允许任意面名 —— 内置面走别名表 + 关键词匹配；
+        #   动态面走"按名直选 + 特征树精确名匹配"两条兜底路径。
+        if name in _PLANES:
+            # 常见命名变体：英文、中文、以及带/不带 " Plane" 后缀
+            _ALIAS = {
+                "Front Plane": ["Front Plane", "前视基准面", "前视", "Front", "FrontPlane"],
+                "Back Plane":  ["Back Plane", "后视基准面", "后视", "Back", "BackPlane"],
+                "Top Plane":   ["Top Plane", "上视基准面", "俯视基准面", "上视", "Top", "TopPlane"],
+                "Bottom Plane":["Bottom Plane", "下视基准面", "下视", "Bottom", "BottomPlane"],
+                "Right Plane": ["Right Plane", "右视基准面", "右视", "Right", "RightPlane"],
+                "Left Plane":  ["Left Plane", "左视基准面", "左视", "Left", "LeftPlane"],
+            }
+            cands = list(_ALIAS.get(name, [name]))
+        else:
+            # 动态基准面（sw_plane 建的"基准面1"/"Plane1"）：按名直选，
+            # 特征树精确名匹配由下面的方式 2 兜底（_canon 为空 → 全等匹配）
+            cands = [name]
 
         # ── 方式 1：按名选择（最快，但依赖语言环境）───────────────────────
         for _nm in cands:
@@ -10008,6 +10015,63 @@ class SWModel:
         adj_y2 = y2 + self._surface_sketch_offset
         self.skm.CreateCenterLine(x1 * MM, adj_y1 * MM, 0, x2 * MM, adj_y2 * MM, 0)
         return self
+
+    def arc(self, cx, cy, r, start_deg, end_deg):
+        """圆弧：圆心 (cx,cy)，半径 r，起止角（度，+X 方向为 0°，逆时针为正）。
+
+        曲面草图模式下自动应用 Y 偏移；Right Plane 模式下 cx 固定为 0。
+
+        底层走 ISketchManager.CreateArc(XC,YC,Zc, X1,Y1,Z1, X2,Y2,Z2, Direction)。
+        本机 SW2026 类型库实测（DISPID 31，9×double + 1×I2）：
+        · 少传 Direction（9 参）必报 DISP_E_PARAMNOTFOUND —— 这是网络上的
+          常见坑，官方 API 文档签名里 Direction 很容易被漏看；
+        · IModelDoc::CreateArc(P1,P2,P3,Dir) 是另一个同名老接口，别混；
+        · Direction=1 为逆时针（从起点绕中心逆时针到终点）。
+        start_deg > end_deg 时自动等价于跨越 0° 的弧（如 350°→10°）。
+
+        注意：圆弧是【开放段】，不参与 swapi 内部的 _sketch_area_mm2 累加
+        （闭合轮廓的面积由调用方按整轮廓计算，单段圆弧无法独立成面积）。
+        """
+        self._ensure_area_context()
+        self._ensure_sketch_active()
+        import math as _m
+        rr = float(r)
+        if rr <= 0:
+            raise ValueError("arc: r 必须 > 0，收到 %r" % (r,))
+        adj_cx = 0.0 if self._right_plane_mode else float(cx)
+        adj_cy = float(cy) + self._surface_sketch_offset
+        a0 = _m.radians(float(start_deg))
+        a1 = _m.radians(float(end_deg))
+        x0 = (adj_cx + rr * _m.cos(a0)) * MM
+        y0 = (adj_cy + rr * _m.sin(a0)) * MM
+        x1 = (adj_cx + rr * _m.cos(a1)) * MM
+        y1 = (adj_cy + rr * _m.sin(a1)) * MM
+        # ① 首选：动态分发直接调
+        try:
+            self.skm.CreateArc(adj_cx * MM, adj_cy * MM, 0,
+                               x0, y0, 0, x1, y1, 0,
+                               1)      # Direction=1：逆时针
+            return self
+        except AttributeError:
+            pass
+        # ② 兜底：按类型库 DISPID 直调（InvokeTypes 不受名称解析影响）
+        #    签名来自 sldworks.tlb ISketchManager::CreateArc：
+        #    (XC,YC,Zc,X1,Y1,Z1,X2,Y2,Z2 = 9×double(R8), Direction = I2)，
+        #    返回 VT_DISPATCH。LCID=0（makepy 同款）。
+        try:
+            self.skm._oleobj_.InvokeTypes(
+                31, 0, 1, (9, 0),
+                ((5, 1), (5, 1), (5, 1),
+                 (5, 1), (5, 1), (5, 1),
+                 (5, 1), (5, 1), (5, 1), (2, 1)),
+                adj_cx * MM, adj_cy * MM, 0,
+                x0, y0, 0, x1, y1, 0, 1)
+            return self
+        except Exception as e:
+            raise RuntimeError(
+                "arc: CreateArc 调用失败（动态分发与 DISPID 直调均失败）：%r。"
+                "本机 SolidWorks 版本可能与本封装标定的类型库不符。" % (e,))
+
 
     # ---------- 特征（尺寸单位 mm）----------
     def select_all_sketch_segments(self, append_first=False):
@@ -13012,15 +13076,72 @@ class SWModel:
         #   ③ 仍失败 → 才退回"选最后一个草图特征"（老行为，垫底）。
         _sk_ok = False
         _seg_selected = False
+        # ── 步骤0【官方选中法·2026-11-28 真机标定】═════════════════════
+        # IFeatureManager::FeatureRevolve2 官方文档要求：
+        #   选中【草图特征】(mark=0) + 选中【旋转轴】(mark=4 或 16)，
+        #   且不进入草图编辑态。此前用 select_all_sketch_segments 把
+        #   中心线也按 mark0 选进轮廓，SW 会静默拒绝 —— 所有签名全部
+        #   返回 None，表象与"轮廓不闭合"一模一样，极难排查。
+        # 真机验证（SW2026/34.0，圆管）：体积 25132.741 mm³ 精确命中。
+        _axis_seg = None
+        _sk_name0 = None
         try:
-            sk = self.skm.ActiveSketch
-            if sk is not None:
-                # 选中草图中的全部线段作为旋转轮廓
-                _ok, _n = self.select_all_sketch_segments()
-                _sk_ok = True
-                _seg_selected = bool(_ok)
+            _sk_name0 = self._active_sketch_name
+            if _sk_name0 and str(_sk_name0) not in (
+                    getattr(self, "_consumed_sketches", None) or set()):
+                _feat0 = None
+                for _f in (self.fm.GetFeatures(True) or []):
+                    try:
+                        if str(_com_get(_f, "Name")) == str(_sk_name0):
+                            _feat0 = _f
+                            break
+                    except Exception:
+                        continue
+                if _feat0 is not None:
+                    _sk0 = _com_get(_feat0, "GetSpecificFeature2")
+                    for _g in (_com_get(_sk0, "GetSketchSegments") or []):
+                        try:
+                            if _com_get(_g, "ConstructionGeometry"):
+                                _axis_seg = _g
+                                break
+                        except Exception:
+                            continue
+                if self.ext.SelectByID2(str(_sk_name0), "SKETCH", 0, 0, 0,
+                                        False, 0, self._empty, 0):
+                    if _axis_seg is not None:
+                        _axis_seg.Select2(True, 4)     # 轴：mark=4
+                    _sk_ok = True
+                    _seg_selected = True
+                    try:
+                        print("[swapi] revolve: 官方选中法（草图mark0%s）"
+                              % ("+中心线mark4" if _axis_seg is not None
+                                 else "，警告：草图里没有中心线作旋转轴"))
+                    except Exception:
+                        pass
         except Exception:
-            _sk_ok = False
+            _seg_selected = False
+        # ── 步骤1：尽量确保有选中的草图轮廓 ──
+        # ══ 【Bug T3 修复】复杂轮廓的选中链路加固 ═══════════════════════
+        # 现象：简单轮廓（关节轴）revolve 成功；多段阶梯轮廓（底座）必失败，
+        #   报"草图未选中或轮廓不闭合"。
+        # 根因：revolve 依赖 select_all_sketch_segments() 在激活态选段，
+        #   复杂轮廓下该选中逻辑失效；而"选特征树最后一个草图特征"的退路
+        #   选中的是草图特征(type 9)而非轮廓段，FeatureRevolve2 拿不到轮廓。
+        # 修复（三级递进，全部基于真实轮廓段）：
+        #   ① 激活态直接选段（原首选路径）；
+        #   ② 失败 → 按显式记录的草图名 EditSketch 后再选段
+        #      （与 cut() 的路径-1 同源，专治复杂轮廓）；
+        #   ③ 仍失败 → 才退回"选最后一个草图特征"（老行为，垫底）。
+        if not _seg_selected:
+            try:
+                sk = self.skm.ActiveSketch
+                if sk is not None:
+                    # 选中草图中的全部线段作为旋转轮廓
+                    _ok, _n = self.select_all_sketch_segments()
+                    _sk_ok = True
+                    _seg_selected = bool(_ok)
+            except Exception:
+                _sk_ok = False
         # ②【T3】激活态选段失败 → 按显式名 EditSketch 进入后重选
         if not _seg_selected:
             _cons = getattr(self, "_consumed_sketches", None) or set()
@@ -13054,9 +13175,17 @@ class SWModel:
                 pass
 
         # ── 步骤2：多签名尝试 ──
+        # 【2026-11-28 真机标定】第一组（官方示例同款：Offset 0.01 +
+        # UseFeatScope/UseAutoSelect=True）在 SW2026/34.0 上实测成功；
+        # 其余保留作老版本兜底。
         _errs = []
         _feat = None
         for _sig, _args in (
+            ("FeatureRevolve2", (
+                True, True, False, cut, False, False,
+                SW_REV_BLIND, 0, ang, 0,
+                False, False, 0.01, 0.01, 0, 0, 0,
+                True, True, True)),
             ("FeatureRevolve2", (
                 True, True, False, cut, False, False,
                 SW_REV_BLIND, 0, ang, 0,

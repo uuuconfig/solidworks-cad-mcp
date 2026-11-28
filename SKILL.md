@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 `install.ps1` 做四件事：建 `.venv` → 装 `pywin32` → 探测 `SLDWORKS.exe` → 把 MCP 配置**合并**写进客户端配置（已自动备份原文件）。
 
-它会打印 seltest 结果。看到 `tools: 31` 就算装好了。
+它会打印 selftest 结果。看到 `tools: 34` 就算装好了。
 
 如果用户要求手动控制，就跳过脚本、自己做等价操作：
 
@@ -82,14 +82,21 @@ sw_status{}                     # connected:true
 
 ```
 sw_new_part{material?}          → 新零件（不传材质会自动挑碳钢）
-sw_sketch{plane, shapes[]}      → 画草图
+sw_sketch{plane, shapes[]}      → 画草图（rect/circle/line/polyline/arc/centerline）
 sw_extrude{depth}               → 拉伸
+sw_revolve{angle_deg?}          → 旋转成体（回转体：草图需含 centerline 旋转轴）
+sw_plane{base_plane, offset_mm} → 建偏移基准面，之后 sw_sketch{plane:返回名}
 sw_sketch{face_point, shapes[]} → 在实体面上画
 sw_cut{depth} / sw_hole{...}    → 减料
 sw_fillet / sw_chamfer / sw_pattern_*  → 细节
+sw_cleanup{dry_run?}            → 清理失败操作留下的孤儿草图
 sw_save{path, material?}        → 保存
 sw_screenshot{view, clean} / sw_drawing / sw_export{format}  → 出图
 ```
+
+回转体的坑：**轮廓不能横跨旋转轴**（轴穿过剖面 = 非法，API 静默返回失败）。
+画圆管时剖面完全放在轴的一侧，例如绕 X 轴的圆管：`polyline[[-5,10],[5,10],[5,30],[-5,30]]`
++ `centerline[0,0,1,0]`。
 
 ### 五个必须遵守的语义（踩过的坑，违反就会静默出错）
 
