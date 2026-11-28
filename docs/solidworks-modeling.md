@@ -24,9 +24,9 @@ whenToUse: >-
 ## 0.1 保存命名约定（用户明确要求）
 
 **保存文件名按用户提供的模型名称命名**：用户说"建模一个圆球"，就保存为
-`DSH_圆球.sldprt`；说"五段阶梯轴"就保存 `DSH_五段阶梯轴.sldprt`。
+`SWMCP_圆球.sldprt`；说"五段阶梯轴"就保存 `SWMCP_五段阶梯轴.sldprt`。
 规则：
-- 前缀统一 `DSH_` + 用户提供的名称 + `.sldprt`（中文名称保留中文）。
+- 前缀统一 `SWMCP_` + 用户提供的名称 + `.sldprt`（中文名称保留中文）。
 - 若用户给了明确的文件名/零件名，则优先用用户指定的名字。
 - 保存路径统一在脚本所在目录（默认 `<包目录>\`，可在脚本里改）。
 
@@ -68,7 +68,7 @@ whenToUse: >-
 ## 1. 核心架构
 
 ```
-DSH (pwsh 工具)
+AI (pwsh 工具)
   │  python <包目录>\sw_bridge.py <命令>
   ▼
 sw_bridge.py (win32com 执行器)
@@ -79,7 +79,7 @@ SolidWorks（任意版本，自动探测模板/枚举）
 
 文件位置：`<包目录>\`（通用版所在文件夹，任何电脑均可）
 - `sw_bridge.py` — 执行器（命令模式 + `run` 脚本执行 + `doctor` 自检）
-- `swapi.py` — 高层建模封装（DSH 生成的脚本只调这个；自动探测模板、
+- `swapi.py` — 高层建模封装（AI 生成的脚本只调这个；自动探测模板、
   自动适配版本枚举、跨语言选草图）
 - `examples\` — 示例建模脚本（板/轴/杯/齿轮等，教学用）
 - `README_使用教程.md` — 给新用户的完整教学文档（含提示词写法）
@@ -109,7 +109,7 @@ win32com 的 IDispatch 后期绑定（dynamic.Dispatch），它不依赖类型�
    确保 SolidWorks 主窗口可见，用户能实时看到建模过程。
    注意：SolidWorks 窗口可能被最小化到屏幕外 (-32000,-32000)，
    `bring_to_front()` 会用 MoveWindow 移回主屏。
-3. **建模**：DSH 生成建模脚本 → `python sw_bridge.py run <script.py>`。
+3. **建模**：AI 生成建模脚本 → `python sw_bridge.py run <script.py>`。
    `run` 会自动执行脚本并在完成后：`zoom_to_fit()` + `screenshot()`。
 4. **截图展示**：`run` 结果 JSON 里带 `screenshot_path`（PNG），
    脚本产物是 `<包目录>\solidworks_live.png`。
@@ -147,7 +147,7 @@ win32com 的 IDispatch 后期绑定（dynamic.Dispatch），它不依赖类型�
 m.create_sphere(cx=0, cy=0, cz=0, radius=25)  # D50mm 球体
 ```
 
-### 设计思路要点（DSH 生成代码时遵循）
+### 设计思路要点（AI 生成代码时遵循）
 - **先整体后细节**：先建立主要形体（拉伸/旋转），再切孔/槽/圆角。
 - **旋转体优先用 revolve**：一个截面+旋转轴，比多次拉伸高效且精确。
 - **对称拉伸**：`extrude(depth, symmetric=True)` 做两侧对称的形体。
@@ -172,7 +172,7 @@ python "<包目录>\sw_bridge.py" save   <输出.SLDPRT>
 python "<包目录>\sw_bridge.py" export-pdf <输出.pdf>
 ```
 
-## 4. swapi.py 高层 API（DSH 生成脚本的模板）
+## 4. swapi.py 高层 API（AI 生成脚本的模板）
 
 ```python
 import swapi
@@ -497,10 +497,10 @@ swapi.select_sketch_by_name(sw, m.model, "轮廓")
   带参方法才加括号（`doc.GetBox(...)`）；`EditRebuild3` 则是 **方法** 必须加括号
 - **状态**：已在既有实现中统一处理（见 create_sphere / rebuild 内的兼容写法）
 
-## 6. 建模脚本模板（DSH 生成代码参考）
+## 6. 建模脚本模板（AI 生成代码参考）
 
 ```python
-# build_xxx.py — 由 DSH 生成，python sw_bridge.py run 执行
+# build_xxx.py — 由 AI 生成，python sw_bridge.py run 执行
 import os
 import swapi
 

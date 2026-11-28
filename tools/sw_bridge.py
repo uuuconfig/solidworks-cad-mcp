@@ -7,7 +7,7 @@ SolidWorks Bridge — DeepSeek Harness 连接 SolidWorks 的桥接脚本（通�
 - 版本相关枚举自动适配（见 swapi）
 - 任何安装了 SolidWorks 的电脑都可用
 
-DSH 通过 pwsh 工具调用本脚本，输出 JSON。
+调用方通过 pwsh 工具调用本脚本，输出 JSON。
 
 命令模式（封装好的常用操作）:
     python sw_bridge.py status                 # 连接状态 / 版本 / 已开文档
@@ -31,7 +31,7 @@ python sw_bridge.py ac-export [输出.dxf]   # 导出当前 AutoCAD 图纸为 DX
     python sw_bridge.py cad-validate <图纸.dxf> [规则]  # 几何验证（7项检查）
     python sw_bridge.py cad-validate-live      # 验证当前 AutoCAD 活动文档（自动导出 DXF）
 
-脚本执行模式（DSH 自动生成的建模代码 —— 核心能力）:
+脚本执行模式（AI 自动生成的建模代码 —— 核心能力）:
     python sw_bridge.py run <script.py> [参数...]
         - 以独立 Python 解释器执行 script.py
         - 脚本中可直接用 `sw` 全局变量（已连好的 SldWorks 对象）
@@ -67,7 +67,7 @@ if sys.version_info < (3, 6):
         "Python 版本过低：需要 3.6+，当前 %d.%d.%d\n"
         "sw_bridge.py 使用了 f-string 语法，旧版本会直接 SyntaxError。\n"
         "解决：用 py -3 调用；或安装 Python 3.11+；"
-        "也可在 DSH 设置页 工程模式 -> 工程环境检查 里指定 python.exe\n"
+        "也可在设置页的「工程环境检查」里指定 python.exe\n"
         % (sys.version_info[0], sys.version_info[1], sys.version_info[2]))
     print('{"ok": false, "error": "Python < 3.6 (no f-string support)", '
           '"python": "%d.%d.%d", '
@@ -692,12 +692,12 @@ def cmd_selftest():
         import _store as _st
         _orig_state_path = _st.state_path
         _orig_wd_env = {k: os.environ.get(k) for k in
-                        ("DSH_TASK_WORK_DIR", "DSH_WORK_DIR")}
+                        ("SWMCP_TASK_WORK_DIR", "SWMCP_WORK_DIR")}
         _st.state_path = lambda name: (  # type: ignore[assignment]
             _state if name == "workflow_state.json"
             else os.path.join(_tmp, name))
         # 清掉环境变量，确保走 workflow_state.json 这条路
-        for _k in ("DSH_TASK_WORK_DIR", "DSH_WORK_DIR"):
+        for _k in ("SWMCP_TASK_WORK_DIR", "SWMCP_WORK_DIR"):
             os.environ.pop(_k, None)
         try:
             _st.reset_cache()
@@ -705,7 +705,7 @@ def cmd_selftest():
             pass
 
         # B1：相对路径 → <work_dir>\parts\<name>，且目录被创建
-        _rel = "DSH_正方形.sldprt"
+        _rel = "SWMCP_正方形.sldprt"
         _final, _meta = resolve_save_path(_rel)
         _exp = os.path.join(_work, "parts", _rel)
         _ck("B1a", "相对路径归位到 <work_dir>\\parts\\<name>",
@@ -718,14 +718,14 @@ def cmd_selftest():
             _meta.get("path_resolved_from") == "task_work_dir",
             "meta=%r" % (_meta,))
         # B1d：已带 parts\ 前缀的相对路径不得重复拼成 parts\parts\
-        _final_p, _meta_p = resolve_save_path(os.path.join("parts", "DSH_子件.sldprt"))
+        _final_p, _meta_p = resolve_save_path(os.path.join("parts", "子件.sldprt"))
         _ck("B1d", "已带 parts\\ 前缀时不重复拼接（防 parts\\parts\\）",
             os.path.normcase(_final_p)
-            == os.path.normcase(os.path.join(_work, "parts", "DSH_子件.sldprt")),
+            == os.path.normcase(os.path.join(_work, "parts", "子件.sldprt")),
             "得到=%r, from=%r" % (_final_p, _meta_p.get("path_resolved_from")))
 
         # B2：绝对路径原样保留
-        _abs = os.path.join(_tmp, "elsewhere", "DSH_底板.sldprt")
+        _abs = os.path.join(_tmp, "elsewhere", "底板.sldprt")
         _final2, _meta2 = resolve_save_path(_abs)
         _ck("B2", "绝对路径原样保留（不擅自搬移）",
             _final2 == _abs
@@ -765,9 +765,9 @@ def cmd_selftest():
             _st.reset_cache()
         except Exception:
             pass
-        _final3, _meta3 = resolve_save_path("DSH_未归位.sldprt")
+        _final3, _meta3 = resolve_save_path("SWMCP_未归位.sldprt")
         _ck("B3", "拿不到 work_dir → 回退原行为且如实提示未归位",
-            _final3 == "DSH_未归位.sldprt"
+            _final3 == "SWMCP_未归位.sldprt"
             and _meta3.get("path_resolved_from") == "cwd_fallback"
             and "未能归位" in str(_meta3.get("path_note", "")),
             "final=%r meta=%r" % (_final3, _meta3))
@@ -1753,7 +1753,7 @@ def cmd_doctor(sw):
     _exe = str(result.get("sldworks_exe", ""))
     if (not _exe) or _exe.startswith("NOT FOUND"):
         problems.append("未找到 SLDWORKS.exe（已扫描盘符: %s）。"
-                        "请确认 SolidWorks 已安装，或手动设置环境变量 DSH_SW_EXE 指向可执行文件。"
+                        "请确认 SolidWorks 已安装，或手动设置环境变量 SWMCP_SW_EXE 指向可执行文件。"
                         % result.get("install_drives_scanned"))
     if not result.get("solidworks", {}).get("connected"):
         # ── 【连接自检修复】把【真实原因】带进 problems ────────────────────
@@ -2227,7 +2227,7 @@ def resolve_save_path(path):
         meta["path_resolved_from"] = "cwd_fallback"
         meta["path_note"] = ("未能归位到任务目录：读不到 work_dir"
                             "（workflow_state.json 缺失且未设 "
-                            "DSH_TASK_WORK_DIR / DSH_WORK_DIR）"
+                            "SWMCP_TASK_WORK_DIR / SWMCP_WORK_DIR）"
                             "→ 相对路径按进程 cwd 解析，可能与任务目录不一致。")
         return _in, meta
 
@@ -2298,7 +2298,7 @@ def cmd_save(sw, path):
     ⚠️ 注意：建模脚本里真正的落盘入口通常是 `swapi.SWModel.save()`
     （脚本经 `sw_bridge.py run` 在独立进程里 import swapi 执行），
     【不经过本函数】。swapi.py 侧的归位由父 agent 另行修改；本文件在
-    cmd_run 里注入 DSH_TASK_WORK_DIR / DSH_TASK_PARTS_DIR 作为兜底依据
+    cmd_run 里注入 SWMCP_TASK_WORK_DIR / SWMCP_TASK_PARTS_DIR 作为兜底依据
     （详见 cmd_run 里的【BUG-观察-1 修复】注释）。
     """
     d = sw.ActiveDoc
@@ -2562,7 +2562,7 @@ def _extract_output_paths(script_path, cwd_hint=None):
     现场（复测报告 v2 第3节实测，两个反例）：
       · 变量路径：target = r"C:\\..."; m.save(target)
           -> 旧实现返回 []，查重闸拿到空名单 -> 直接放行重建；
-      · 中文文件名：m.save(r"C:\\...\\DSH_回归并发A.SLDPRT") 字面量
+      · 中文文件名：m.save(r"C:\\...\\SWMCP_回归并发A.SLDPRT") 字面量
           -> 旧实现也返回 []（"提取不到"）。
     根因：旧正则只认"引号里直接是字面量且以盘符开头"，
       既不会顺着变量名回溯，也把路径上下文判定做成了死结。
@@ -2571,7 +2571,7 @@ def _extract_output_paths(script_path, cwd_hint=None):
       ① 字面量：引号内、含盘符或含路径分隔符、以 CAD 扩展名结尾的字符串；
       ② 变量回溯：save(<名字>) / save_as(<名字>) 里的名字，
          回脚本里找 <名字> = "....<CAD扩展名>" 的赋值；
-      ③ 相对路径：save("DSH_xxx.SLDPRT") 这类不带盘符的，
+      ③ 相对路径：save("SWMCP_xxx.SLDPRT") 这类不带盘符的，
          用 cwd_hint（脚本所在目录）补全后再判是否存在。
 
     这些结果仅用于"查重/产物核对"，取多一点不会有害；
@@ -2944,7 +2944,7 @@ def _check_part_reuse_before_run(script_path, room=None, extra_args=None):
         return None
     try:
         # 候选名要同时生成【带前缀】与【去前缀】两种写法：
-        #   脚本产物常叫 DSH_大齿轮.SLDPRT（§0.1 命名约定强制 DSH_ 前缀），
+        #   脚本产物常叫 SWMCP_大齿轮.SLDPRT（§0.1 命名约定强制 SWMCP_ 前缀），
         #   而台账里登记的是概念名"大齿轮"。只按一种写法查 → 永远查不到，
         #   查重名存实亡（本闸门首次联调就是这样静默失效的）。
         _names = []
@@ -2953,7 +2953,7 @@ def _check_part_reuse_before_run(script_path, room=None, extra_args=None):
             if not _b:
                 continue
             _cands = [_b]
-            for _pfx in ("DSH_", "dsh_", "Dsh_"):
+            for _pfx in ("SWMCP_", "dsh_", "Dsh_"):
                 if _b.startswith(_pfx) and len(_b) > len(_pfx):
                     _cands.append(_b[len(_pfx):])
             # 去掉常见的版本后缀（_v2/_v3/（2））再试一次
@@ -3173,7 +3173,7 @@ def _auto_register_parts(paths, room=None, script_path=None):
                 continue
             _stem = os.path.splitext(os.path.basename(p))[0]
             _name = _stem
-            for _pfx in ("DSH_", "dsh_", "Dsh_"):
+            for _pfx in ("SWMCP_", "dsh_", "Dsh_"):
                 if _name.startswith(_pfx) and len(_name) > len(_pfx):
                     _name = _name[len(_pfx):]
                     break
@@ -3221,7 +3221,7 @@ def _auto_register_parts(paths, room=None, script_path=None):
             #   （改了判据没改数据源）。
             # 现在：name 与 part 同时写（part 保留向后兼容）。
             # ── 【R2 修复】同时把台账指到【本任务】目录 ────────────────────
-            # 现场：不设 DSH_PART_REGISTRY 时默认台账是上一任务的
+            # 现场：不设 SWMCP_PART_REGISTRY 时默认台账是上一任务的
             #   <tools>/load_cases/part_registry.json → TASK_ID_MISMATCH 拒写。
             #   work_dir 现在由 part_registry.registry_path 兜底解析到任务目录，
             #   这里显式传 work_dir 确保 C8 的"任务归属校验"和自动登记同源。
@@ -3274,7 +3274,7 @@ def _verify_run_artifacts(script_path, result):
         #   整段跳过 —— 这是防线①空转三断点的第一个断点。
         # 实测（2026-11-01）：小屋脚本用变量拼路径
         #   out_dir = os.path.dirname(os.path.abspath(__file__))
-        #   m.save(os.path.join(out_dir, "DSH_xxx.sldprt"))
+        #   m.save(os.path.join(out_dir, "SWMCP_xxx.sldprt"))
         # 静态正则一个路径都抽不到 -> products 无校验、无登记 ->
         #   defense_gate 的 _modeling_parts() 恒为空 -> part_count=0 ->
         #   防线①"空过"（A-06/A-21 的上游成因）。
@@ -3283,7 +3283,7 @@ def _verify_run_artifacts(script_path, result):
         # ── 【N2 修复】静态提取【有结果也可能猜错目录】────────────────────
         # 现场（2026-11-10 复检）：m.save(os.path.join(E, "parts", "x.SLDPRT"))
         #   里 E 是变量 → 静态提取把相对文件名拼到【脚本目录】得到
-        #   scripts\DSH_x.SLDPRT，而实际落盘在 parts\ → 4 次成功建模全部
+        #   scripts\SWMCP_x.SLDPRT，而实际落盘在 parts\ → 4 次成功建模全部
         #   误报 MISSING_ARTIFACT（"狼来了"，真失败会被假失败淹没）。
         # 修法：无论 expected 是否为空，都扫运行窗口磁盘新增件；expected
         #   非空时按 basename 配对 —— 同名的用【磁盘真实路径】替换猜错项。
@@ -3510,7 +3510,7 @@ def _read_run_progress(script_abs):
 
 
 def cmd_run(sw, script_path, extra_args, room=None):
-    """执行 DSH 生成的建模脚本（核心能力）。
+    """执行 AI 生成的建模脚本（核心能力）。
 
     以独立 Python 进程运行 script_path，并把连接好的 `sw` 对象注入为全局变量，
     这样脚本可以直接写 win32com 动态分发代码操作 SolidWorks，无需关心连接细节。
@@ -3721,8 +3721,8 @@ def cmd_run(sw, script_path, extra_args, room=None):
         #   → 与 workflow_gate init 的 work_dir 打架（零件掉到父目录）。
         # 修法：run 执行脚本前把权威任务目录注入子进程环境，供 swapi 侧读取；
         #   swapi.py 由父 agent 修改（本任务禁止改 swapi.py），约定变量名：
-        #     DSH_TASK_PARTS_DIR —— 【首选】，已算好的 `<work_dir>\parts`
-        #     DSH_TASK_WORK_DIR  —— 任务根（回退时由 swapi 自行拼 parts）
+        #     SWMCP_TASK_PARTS_DIR —— 【首选】，已算好的 `<work_dir>\parts`
+        #     SWMCP_TASK_WORK_DIR  —— 任务根（回退时由 swapi 自行拼 parts）
         #   两者都拿不到时不设置 → swapi 侧保持旧行为（不作恶）；
         #   也不覆盖调用方已设的值（run_env 是 os.environ 的拷贝，已带上）。
         _wd_run = None
@@ -3732,9 +3732,9 @@ def cmd_run(sw, script_path, extra_args, room=None):
             _wd_run = None
         if _wd_run:
             _pd_run = _parts_dir()
-            run_env["DSH_TASK_WORK_DIR"] = _wd_run
+            run_env["SWMCP_TASK_WORK_DIR"] = _wd_run
             if _pd_run:
-                run_env["DSH_TASK_PARTS_DIR"] = _pd_run
+                run_env["SWMCP_TASK_PARTS_DIR"] = _pd_run
         # ── 【Bug#4 修复】建模期间后台心跳线程 ────────────────────────────
         # 问题：sw_bridge.py run 可能耗时数分钟（复杂零件+保存+出图），
         #   期间小屋无暇调 room-heartbeat → 心跳文件 mtime 停滞 >180s
@@ -3766,15 +3766,15 @@ def cmd_run(sw, script_path, extra_args, room=None):
             #   而 job 退出码仍是 0，极易被误判成功；一次 9 件全量建模 0 产出。
             # 更糟的是没有覆盖开关 —— 模型只能裸跑 python 绕开 sw_bridge，
             #   于是同时失去归属校验、落盘核对、SW 锁与心跳（A-08 的放大器）。
-            # 现在：DSH_SW_RUN_TIMEOUT_SEC（默认 600，最小 60，0/负 视为不限），
+            # 现在：SWMCP_SW_RUN_TIMEOUT_SEC（默认 600，最小 60，0/负 视为不限），
             #   超时错误里明确区分"排队 vs 执行"，并给出可操作建议。
             # ── 【R4 修复】真齿形建模的默认上限必须更高（600s 实测只够 4~5 段）──
             # 现场（2026-11-10 复检）：z=24 真渐开线斜齿 9 段 × 288 点 polyline，
             #   每段 76~117s，单件 ≈15~20 分钟 → 默认 600s 必然 RUN_TIMEOUT，
-            #   小屋只能手工设 DSH_SW_RUN_TIMEOUT_SEC=1800 才能建完。
+            #   小屋只能手工设 SWMCP_SW_RUN_TIMEOUT_SEC=1800 才能建完。
             # 现在：未显式设环境变量时，按脚本内容判定"齿轮类"→ 默认 1800s；
             #   普通脚本仍是 600s（不无谓放大误挂时间）。
-            _to_raw = str(os.environ.get("DSH_SW_RUN_TIMEOUT_SEC") or "").strip()
+            _to_raw = str(os.environ.get("SWMCP_SW_RUN_TIMEOUT_SEC") or "").strip()
             _timeout_source = "env" if _to_raw else "default"
             if _to_raw:
                 try:
@@ -3868,7 +3868,7 @@ def cmd_run(sw, script_path, extra_args, room=None):
                 "sw_lock": _lock_info,
                 "hint": ("① 先看 sw_lock：若 owner 不是本房间，说明大部分时间在排队，"
                          "应先用 job_output 等 sw_busy 返回里的 job_id 自然结束，再重发同一条命令；"
-                         "② 长任务可调大上限：$env:DSH_SW_RUN_TIMEOUT_SEC = 1800"
+                         "② 长任务可调大上限：$env:SWMCP_SW_RUN_TIMEOUT_SEC = 1800"
                          "（齿轮类脚本未设置时已默认 1800）；"
                          "③ 脚本支持分批（每批 2~3 件）时优先分批；"
                          "④ 已落盘的零件会保留，重跑时脚本可跳过已完成件继续。"
@@ -3998,13 +3998,13 @@ def cmd_run(sw, script_path, extra_args, room=None):
     # ──【BUG-观察-1 修复】回显注入的任务目录，便于核对零件该落到哪 ──────
     # 下游（总装/出图）按 work_dir 找零件；这里把"脚本执行时拿到的任务目录"
     # 显式回传，一旦零件没归位可直接对照排查。
-    result["task_work_dir"] = run_env.get("DSH_TASK_WORK_DIR")
-    result["task_parts_dir"] = run_env.get("DSH_TASK_PARTS_DIR")
+    result["task_work_dir"] = run_env.get("SWMCP_TASK_WORK_DIR")
+    result["task_parts_dir"] = run_env.get("SWMCP_TASK_PARTS_DIR")
     result["script_cwd"] = os.path.dirname(os.path.abspath(script_path))
     if not result.get("task_work_dir"):
         result["path_note"] = (
             "未能归位到任务目录：读不到 work_dir（workflow_state.json 缺失"
-            "且未设 DSH_TASK_WORK_DIR / DSH_WORK_DIR）。脚本若用相对路径保存，"
+            "且未设 SWMCP_TASK_WORK_DIR / SWMCP_WORK_DIR）。脚本若用相对路径保存，"
             "零件会落到脚本目录而非任务目录 —— 总装/出图可能找不到。")
     # 【P1-BUG-退出码 3 语义重载】按 wrapper 专用码判定；明确回显"这不是 SW 忙"
     if proc.returncode in (_WRAPPER_EXIT_PATH_MISSING, _WRAPPER_EXIT_SHA_MISMATCH):
@@ -4082,9 +4082,9 @@ def cmd_run(sw, script_path, extra_args, room=None):
     try:
         # cmd_run 不直接持有 _lock（锁在 main() 里），因此命令 ID 通过
         #   环境变量传进来 —— 这是同一个进程内的传递，模型无法伪造
-        #   （它拿不到 DSH_SW_COMMAND_ID 的具体值，伪造也会被监控器按
+        #   （它拿不到 SWMCP_SW_COMMAND_ID 的具体值，伪造也会被监控器按
         #    "unknown command" 拒绝）。
-        _cmd_id = os.environ.get("DSH_SW_COMMAND_ID") or None
+        _cmd_id = os.environ.get("SWMCP_SW_COMMAND_ID") or None
         if _cmd_id and room:
             import mode_gate as _mg_parts
             _present = (_art.get("present") or []) if _art.get("checked") else []
@@ -4248,11 +4248,11 @@ def cmd_run(sw, script_path, extra_args, room=None):
                     "【防线①材料】建模产物未通过材料校验，已阻断本次 run：\n  - "
                     + "\n  - ".join(_mat_block)
                     + "\n请按提示用 swapi.new_part(material=...) 显式赋材后重新保存。"
-                    + "（确需放行：设 DSH_DEFENSE_BYPASS=1，会留痕到 "
+                    + "（确需放行：设 MATERIAL_BYPASS=1，会留痕到 "
                       "reports/defense_bypass.json）")
             elif _mat_block:
                 _dg.log_bypass("sw_bridge.run.material",
-                               "; ".join(_mat_block), by="DSH_DEFENSE_BYPASS")
+                               "; ".join(_mat_block), by="MATERIAL_BYPASS")
                 result["defense_bypassed"] = "MATERIAL"
     except ImportError:
         result.setdefault("warnings_list", []).append(
@@ -4524,7 +4524,7 @@ def _mate_gate_verdict(found_names, *, verified=True, bypassed=False,
         return {"ok": True, "blocked": False, "verified": True,
                 "state": "violation_bypassed", "degraded": True,
                 "note": ("⚠️ 该装配体【未查到任何配合】，已按 --force-mate / "
-                         "DSH_ASSEMBLY_MATE_BYPASS 放行。"
+                         "SWMCP_ASSEMBLY_MATE_BYPASS 放行。"
                          "【配合并未真正建立】：本次装配仅由 add_component "
                          "摆位 + 位姿断言 + 干涉验证支撑，交付说明里必须写明"
                          "这一点，并在交付前人工补建关键配合。")}
@@ -4649,7 +4649,7 @@ def _assembly_mate_gate(sw, asm_path, result=None, room=None):
         避免交付总结把它渲染成"配合齐全"。
 
     ⚠️ 只对 **.sldasm** 生效；零件（.sldprt）不受影响。
-    ⚠️ 与三道防线一样保留合法绕行：`DSH_ASSEMBLY_MATE_BYPASS=1`
+    ⚠️ 与三道防线一样保留合法绕行：`SWMCP_ASSEMBLY_MATE_BYPASS=1`
        或给 run 传 `--force-mate`，且**必定留痕**（reports/defense_bypass.json）。
 
     Returns: dict（ok / applies / mate_names / blocked / state / degraded / ...）
@@ -4660,12 +4660,12 @@ def _assembly_mate_gate(sw, asm_path, result=None, room=None):
             return out
         out["applies"] = True
         # ── 合法绕行：显式豁免（留痕 + 降级证据，绝不静默）────────────────
-        _bypass = str(os.environ.get("DSH_ASSEMBLY_MATE_BYPASS") or "").strip().lower()
+        _bypass = str(os.environ.get("SWMCP_ASSEMBLY_MATE_BYPASS") or "").strip().lower()
         _bypass = _bypass in ("1", "true", "yes", "on")
         _cli_bypass = "--force-mate" in (result or {}).get("_extra_args", [])
         if _bypass or _cli_bypass:
             out["bypassed"] = True
-            out["bypass_source"] = "DSH_ASSEMBLY_MATE_BYPASS=1" if _bypass \
+            out["bypass_source"] = "SWMCP_ASSEMBLY_MATE_BYPASS=1" if _bypass \
                 else "--force-mate"
             # 【BUG-9】绕行也必须先把"到底有没有配合"查清楚，再采证据 ——
             #  否则"绕行"会掩盖"其实配合建得好好的"或"其实一个都没有"。
@@ -4803,7 +4803,7 @@ def _assembly_mate_gate(sw, asm_path, result=None, room=None):
             "  ⑥ 复核：python sw_bridge.py asm-verify <装配体.sldasm>\n"
             "注：mate_count() / verify_mate() / verify_assembly_mates() / "
             "_pick_faces_of_component() 【均不存在】，不要调用。"
-            "确需放行：设 DSH_ASSEMBLY_MATE_BYPASS=1 或给 run 传 --force-mate"
+            "确需放行：设 SWMCP_ASSEMBLY_MATE_BYPASS=1 或给 run 传 --force-mate"
             "（会留痕，并明确标注【配合未真正建立，仅摆位+干涉验证】）。"
             % (os.path.basename(str(asm_path)), len(_probe)))
         out["hint"] = ("可直接用：python sw_bridge.py asm-verify \"<装配体.sldasm>\" "
@@ -4991,7 +4991,7 @@ def _task_work_dir():
     读不到 work_dir 时返回 None，由调用方回退到零件目录（保持旧行为可用）。
     """
     # ① 环境变量优先（便于测试与多实例隔离，与 _store.py 口径一致）
-    for _k in ("DSH_TASK_WORK_DIR", "DSH_WORK_DIR"):
+    for _k in ("SWMCP_TASK_WORK_DIR", "SWMCP_WORK_DIR"):
         _v = (os.environ.get(_k) or "").strip()
         if _v and os.path.isdir(_v):
             return os.path.abspath(_v)
@@ -6935,7 +6935,7 @@ def cmd_dxf(sw, part_path, output_path=None):
         result["next_step"] = ("python sw_bridge.py cad-validate \"%s\" mechanical"
                                % output_path)
         # ── 【BUG-11 修复】next_command 必须给出【本环境真实可用】的调用方式 ──
-        # 原文档写的是 DSH 工具名（workflow-gate-xxx），本环境并不存在这些工具，
+        # 原文档写的是 工具名（workflow-gate-xxx），本环境并不存在这些工具，
         # 真实入口是命令行脚本。这里统一给出可直接复制的 CLI 形式。
         _mg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mode_gate.py")
         result["next_command"] = ("python \"%s\" room-report <房间名> validating "
@@ -7062,7 +7062,7 @@ def _push_room_validating(room=None, what=""):
 
     现场缺陷（竞速小车任务）：
       底盘结构件房 21:08 → 22:22（约 74 分钟），room-report.json 的 stage
-      长期停在「modeling / 开始建DSH_底盘」。实际 21:42 三件零件就已建完，
+      长期停在「modeling / 开始建SWMCP_底盘」。实际 21:42 三件零件就已建完，
       之后一直在跑物理校核、看图矫正、prime-report —— 但这些长命令
       【完全不碰 room-report】，房间从未推进到 validating/done。
       主代理无法判断房间"在跑 FEA"还是"已死机"，只能靠 SW CPU 与文件
@@ -7082,11 +7082,11 @@ def _push_room_validating(room=None, what=""):
       ④ 任何异常都不影响主流程（本函数不抛异常）。
 
     Args:
-        room: 房间名；None → 用 DSH_ROOM 环境变量（子代理通常在房间内运行）。
+        room: 房间名；None → 用 SWMCP_ROOM 环境变量（子代理通常在房间内运行）。
         what: 正在跑什么（写进 detail，便于主代理一眼看出是 FEA 还是看图）。
     Returns: mode_gate.push_room_stage 的返回体；不可用时返回 ok=False + 原因。
     """
-    _room = (room or os.environ.get("DSH_ROOM") or "").strip()
+    _room = (room or os.environ.get("SWMCP_ROOM") or "").strip()
     _detail = (str(what).strip() or "长任务执行中") + "（自动推进，Bug⑨）"
     try:
         _gate = _get_mode_gate_path()
@@ -7714,13 +7714,13 @@ def cmd_vision_fallback(sw, description="", auto_save=True):
     """Vision 后端不可用时的降级方案：截图并返回路径供前端识图。
 
     当 vision_describe/vision_ocr 等工具返回 ok:false 时调用此命令，
-    自动截取 SolidWorks 当前视图并保存到 DSH-Check 目录，
-    DSH 前端识图插件可读取该图片进行分析。
+    自动截取 SolidWorks 当前视图并保存到 SWMCP-Check 目录，
+    前端识图插件可读取该图片进行分析。
 
     Args:
         sw: SldWorks 应用对象
         description: 截图描述（用于文件命名）
-        auto_save: 是否自动保存到 DSH-Check 目录
+        auto_save: 是否自动保存到 SWMCP-Check 目录
     """
     import swapi
     import time
@@ -7735,8 +7735,8 @@ def cmd_vision_fallback(sw, description="", auto_save=True):
 
     # 确定保存路径
     if auto_save:
-        # 【连接自检修复】不再硬编码 C:\Users\j1877\Desktop\DSH-Check ——
-        # 改用 swapi.vision_shot_dir() 自动探测（环境变量 DSH_VISION_DIR
+        # 【连接自检修复】不再硬编码 C:\Users\j1877\Desktop\SWMCP-Check ——
+        # 改用 swapi.vision_shot_dir() 自动探测（环境变量 SWMCP_VISION_DIR
         # 可覆盖；桌面不存在/不可写时自动兜底）。
         out_dir = swapi.vision_shot_dir()
         # 使用描述作为文件名的一部分
@@ -7758,7 +7758,7 @@ def cmd_vision_fallback(sw, description="", auto_save=True):
     if shot.get("ok"):
         import os as _os
         result["file_size_kb"] = _os.path.getsize(shot.get("path", "")) // 1024
-        result["note"] = "Vision 后端不可用，已截图保存。请使用 DSH 前端识图插件分析此图片。"
+        result["note"] = "Vision 后端不可用，已截图保存。请使用 前端识图插件分析此图片。"
     else:
         result["error"] = shot.get("error", "unknown")
 
@@ -7783,12 +7783,12 @@ def cmd_check_vision(sw):
     #   原实现把 "agnes/agnes-2.5-flash" 写死且 available 恒为 False，
     #   无论实际后端是否可用都报"不可用"，是纯粹误导。
     #   现改为回显环境变量里的真实配置（未配置则如实说明"未探测"）。
-    _be = (os.environ.get("DSH_VISION_BACKEND")
-           or os.environ.get("DSH_VISION_MODEL") or "").strip()
+    _be = (os.environ.get("SWMCP_VISION_BACKEND")
+           or os.environ.get("SWMCP_VISION_MODEL") or "").strip()
     result["backend"] = _be or None
-    result["backend_note"] = ("已由环境变量 DSH_VISION_BACKEND / DSH_VISION_MODEL 指定"
+    result["backend_note"] = ("已由环境变量 SWMCP_VISION_BACKEND / SWMCP_VISION_MODEL 指定"
                               if _be else
-                              "未配置视觉后端（DSH_VISION_BACKEND 未设置）；"
+                              "未配置视觉后端（SWMCP_VISION_BACKEND 未设置）；"
                               "本命令只负责产出截图供前端识图插件使用")
     out_dir = swapi.vision_shot_dir()
     test_shot = os.path.join(out_dir, "vision_test_screenshot.png")
@@ -7802,7 +7802,7 @@ def cmd_check_vision(sw):
             result["screenshot_saved"] = True
             result["screenshot_path"] = test_shot
             result["file_size_kb"] = os.path.getsize(test_shot) // 1024
-            result["note"] = "Vision 后端暂时不可用，已保存截图到本地。请使用 DSH 前端识图插件分析。"
+            result["note"] = "Vision 后端暂时不可用，已保存截图到本地。请使用 前端识图插件分析。"
     except Exception as e:
         result["error"] = str(e)
 
@@ -7974,7 +7974,7 @@ def _guess_paper_name(w_mm, h_mm):
 
 # ── SW 使用窗口互斥锁（并行小屋自动排队，FIFO 先到先用）──────────────────
 # 由 mode_gate.py 提供锁状态；串行模式/单房间/非模式2 自动跳过，零影响。
-# 用法: sw_bridge.py <命令> ... --room <房间名>   或环境变量 DSH_ROOM=<房间名>
+# 用法: sw_bridge.py <命令> ... --room <房间名>   或环境变量 SWMCP_ROOM=<房间名>
 
 def _strip_room_args(args):
     """【Bug5 修复】剥离 --room/--room=xxx 及其值，返回"纯业务参数"。
@@ -8015,8 +8015,8 @@ def _detect_gate_room(args):
     for i, arg in enumerate(args):
         if arg == "--room" and i + 1 < len(args):
             return args[i + 1]
-    # 2. 尝试从环境变量 DSH_ROOM 读取
-    room = os.environ.get("DSH_ROOM")
+    # 2. 尝试从环境变量 SWMCP_ROOM 读取
+    room = os.environ.get("SWMCP_ROOM")
     if room:
         return room
     # 3. 检查模式：并行模式强制要求 --room
@@ -8307,10 +8307,10 @@ def _gate_sw_lock(room, command=None):
     新实现只有一句：把 room + 命令 ID 交给宿主，由宿主向监控器申请。
       · 拿到 → {"room":…, "command":…, "permit": True}，可以动 COM 了；
       · 排队 → {"busy": True, job_id:…}，调用方【直接返回 job id】，
-        不 sleep、不重试、不占回合（等待在 DSH 后台任务里发生）；
+        不 sleep、不重试、不占回合（等待在 宿主后台任务里发生）；
       · 拒绝 → {"denied": True, …}，命令不得执行。
 
-    ⚠️ 没有 DSH_SW_LOCK_OFF 旁路了。那个开关的语义是"跳过取锁"，
+    ⚠️ 没有 SWMCP_SW_LOCK_OFF 旁路了。那个开关的语义是"跳过取锁"，
        在接管模式下等于绕过唯一权威 —— 教程 3.1 明令关闭这类旁路。
     """
     client = _monitor_client()
@@ -8328,7 +8328,7 @@ def _gate_sw_lock(room, command=None):
     # 【修复 2026-11-26】monitor.request 对 session 走 name() 校验（非空硬约束），
     #   旧代码恒传 session="" → 所有建模命令必被 INVALID_NAME 拒绝。
     #   传宿主注入的真实会话 ID；缺失时用稳定的 "lead-root" 兜底（自检脚本同口径）。
-    _session = (os.environ.get("DSH_SESSION_ID") or "lead-root").strip() or "lead-root"
+    _session = (os.environ.get("SWMCP_SESSION_ID") or "lead-root").strip() or "lead-root"
     try:
         out = client.permit(room, cmd_id, part=None, session=_session)
     except Exception as e:
@@ -8362,12 +8362,12 @@ def _ensure_guard_quiet(room):
 
     ── 两条路都走（互补，用户明确要求用 ctx.jobs）────────────────────────────
       ① mode_gate sw-guard-start：拉起一个 OS 子进程看护。
-         优点：不依赖 DSH 运行时，任何取锁路径必然触发；
-         缺点：没有 DSH job id。
-      ② 插件 /sw-guard-job（ctx.jobs 版）：把同一件事注册为 **DSH 后台任务**。
+         优点：不依赖 宿主运行时，任何取锁路径必然触发；
+         缺点：没有 宿主 job id。
+      ② 插件 /sw-guard-job（ctx.jobs 版）：把同一件事注册为 **宿主后台任务**。
          优点：有 job id，能被 job_list / job_output / job_kill 管理
                （这正是用户要的"这个 job 会立即返回一个 job id"）；
-         缺点：需要 DSH 运行时 + jobs 服务。
+         缺点：需要 宿主运行时 + jobs 服务。
     两条并行不冲突：①保证"一定有看护"，②保证"有 job id 可管理"，
     且两者都幂等（重复调用不会堆进程/job）。
     """
@@ -8379,10 +8379,10 @@ def _ensure_guard_quiet(room):
                            capture_output=True, text=True, encoding="utf-8", timeout=20)
     except Exception:
         pass
-    # ② ctx.jobs 版看护（走插件 HTTP，拿到 DSH job id）
-    #    端口与 DSH Web 同源；失败一律静默（不阻断建模）。
+    # ② ctx.jobs 版看护（走插件 HTTP，拿到 宿主 job id）
+    #    端口与 宿主 Web 同源；失败一律静默（不阻断建模）。
     try:
-        _port = os.environ.get("DSH_WEB_PORT") or "19387"
+        _port = os.environ.get("SWMCP_WEB_PORT") or "19387"
         _url = "http://127.0.0.1:%s/dsh-engineering-ui/sw-guard-job" % _port
         import urllib.request as _ur
         _req = _ur.Request(_url, method="POST",
@@ -8397,7 +8397,7 @@ def _gate_sw_unlock(lock):
     """命令结束：向监控器记账 end（并按需归还使用权）。
 
     ── 这一版只做"记账"，不再决定"谁持有 SW" ────────────────────────────
-    旧实现有三种语义在打架（房间级 / 命令级 / DSH_SW_UNLOCK_ON_EXIT 覆盖），
+    旧实现有三种语义在打架（房间级 / 命令级 / SWMCP_SW_UNLOCK_ON_EXIT 覆盖），
     互相矛盾的注释叠了四层，最后谁也没把握。根本原因是在"进程内锁"模型下，
     释放时机同时承担了三个职责：还资源、算公平、给出死判据。
 
@@ -8548,7 +8548,7 @@ def main():
     # ══ 【P2/S2 修复】全局停机开关：命令入口第一行检查（_stop.py）══════════
     # 现场（减速机任务 §7 P2）：用户已下达停止令，子代理手里的下一条
     #   sw_bridge 命令仍照常执行 → 停止后仍有建模进程在跑。根因是入口不查
-    #   "停机令牌"。现在：STOP_ALL 文件或 DSH_KILL_SWITCH=1 命中时，除
+    #   "停机令牌"。现在：STOP_ALL 文件或 SWMCP_KILL_SWITCH=1 命中时，除
     #   只读/清理类命令外一律返回 TASK_STOPPED 并非零退出，绝不产生建模副作用。
     try:
         import _stop as _stop_mod
@@ -8846,7 +8846,7 @@ def main():
         # （wrapper 子进程也属于这条命令）。
         try:
             if isinstance(_lock, dict) and _lock.get("command"):
-                os.environ["DSH_SW_COMMAND_ID"] = str(_lock["command"])
+                os.environ["SWMCP_SW_COMMAND_ID"] = str(_lock["command"])
         except Exception:
             pass
         if _lock.get("denied"):
@@ -8868,7 +8868,7 @@ def main():
                          "job_id=%s：用 job_output 等它【自然结束】即可，"
                          "结束后重试同一条命令（带 --room %s）。"
                          "禁止 sleep 轮询 / 禁止反复重试同一条命令："
-                         "等待由 DSH 后台任务承担，不占回合。"
+                         "等待由 宿主后台任务承担，不占回合。"
                          % (_lock.get("job_id") or "<未取得>", _room_id)),
             }, ensure_ascii=False, indent=2))
             # 排队不是失败，但命令确实没执行 → 用专门的退出码 3。
@@ -9359,8 +9359,8 @@ def main():
                         if _args[_j] in ("--part", "--part-path") and _j + 1 < len(_args):
                             _part_path = _args[_j + 1]
                     if not _part_path:
-                        _part_path = (os.environ.get("DSH_PART_PATH")
-                                      or os.environ.get("DSH_PART") or "")
+                        _part_path = (os.environ.get("SWMCP_PART_PATH")
+                                      or os.environ.get("SWMCP_PART") or "")
                     if not _part_path or not os.path.exists(_part_path):
                         result = {
                             "ok": False,
@@ -9387,7 +9387,7 @@ def main():
                             if _args[_j] in ("--material", "-m") and _j + 1 < len(_args):
                                 _material = _args[_j + 1]
                         if not _material:
-                            _material = (os.environ.get("DSH_MATERIAL") or "")
+                            _material = (os.environ.get("SWMCP_MATERIAL") or "")
                         # ── 【Bug⑨】长任务开始前推进一次 room stage ──────
                         # 物理优化可能要跑几分钟～几十分钟。不推进的话
                         #   room-report 会一直停在 modeling，主代理无法区分
@@ -9398,7 +9398,7 @@ def main():
                         result = _pb.cmd_optimize(
                             case_path, max_iter=max_iter,
                             room=(_room_from_strip or _detect_gate_room(args)
-                                  or os.environ.get("DSH_ROOM") or ""),
+                                  or os.environ.get("SWMCP_ROOM") or ""),
                             part_path=_part_path,
                             explicit_material=_material or None,
                         )
@@ -9447,8 +9447,8 @@ def main():
                     elif _args[_i] == "--allow-design-domain":
                         _allow_dd = True
                 if not _fat_part:
-                    _fat_part = (os.environ.get("DSH_PART_PATH")
-                                 or os.environ.get("DSH_PART") or "")
+                    _fat_part = (os.environ.get("SWMCP_PART_PATH")
+                                 or os.environ.get("SWMCP_PART") or "")
                 if not case_path and not _report_id:
                     result = {"ok": False,
                               "error": "需要载荷工况文件路径，或用 --report <run_id>",
@@ -9473,7 +9473,7 @@ def main():
                 _stage_out = _push_room_validating(
                     _room_from_strip or _detect_gate_room(args),
                     "领域校核中（physics-validate-domain: %s）" % _dom)
-                result = _pb.cmd_validate_domain(_dom, room=(_room_from_strip or _detect_gate_room(args) or os.environ.get("DSH_ROOM") or ""))
+                result = _pb.cmd_validate_domain(_dom, room=(_room_from_strip or _detect_gate_room(args) or os.environ.get("SWMCP_ROOM") or ""))
                 if isinstance(result, dict):
                     result["room_stage_push"] = _stage_out
         elif cmd == "sim-status":

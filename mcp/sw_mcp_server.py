@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-r"""sw_mcp_server.py — SolidWorks MCP 服务端（WorkBuddy 专用）
+r"""sw_mcp_server.py — SolidWorks MCP 服务端
 
 ═══════════════════════════════════════════════════════════════════════════
 这是什么
 ───────────────────────────────────────────────────────────────────────────
-把 DSH 工程模式里那套【真正的】SolidWorks 驱动能力（engineering/tools/swapi.py，
-18128 行）以 MCP 工具的形式暴露给 WorkBuddy。它不是复刻 DSH 插件，而是绕开
-DSH 宿主专有的东西（cordis 补丁 / 子代理谱系 / 房间锁 / 三栏 UI），只保留
+把 SolidWorks 的 COM 能力（tools/swapi.py，18000+ 行的封装）以 MCP 工具的
+形式暴露给 AI 客户端。不依赖任何宿主框架、插件或后台服务，只保留
 "建模 → 出图 → 导出"这条能真正产出工图的链路。
 
-与 DSH 版的关系
+分层
 ───────────────────────────────────────────────────────────────────────────
 · 直接 import 同一份 swapi.py / sw_bridge.py，几何代码【零改动】；
-· 不经过 sw_bridge 的 main()，因此不需要 DSH-SW-Monitor、不需要房间许可、
+· 不经过 sw_bridge 的 main()，因此不需要外部监视器、不需要房间许可、
   不需要宿主签名 —— 那些是"多房间并行 + 防子代理作弊"的机制，
-  单机单件建模场景下只是阻力（详见 README 的分层分析）；
-· 会话状态全部落在本进程 + SW_STATE_DIR，可跨 WorkBuddy 会话重建。
+  单机单件建模场景下只是阻力；
+· 会话状态全部落在本进程 + SW_STATE_DIR，可跨客户端会话重建。
 
 进程模型
 ───────────────────────────────────────────────────────────────────────────
@@ -62,7 +61,7 @@ def _pick_tools_dir():
     """定位 tools/（swapi.py 所在目录）。
 
     兼容两种布局，按顺序取第一个真实存在的：
-      ① <parent>/tools   —— DSH 原工程 engineering/mcp/ + engineering/tools/
+      ① <parent>/tools   —— 原始工程 engineering/mcp/ + engineering/tools/
       ② <here>/tools     —— 本仓库扁平布局 mcp/ + tools/（发布版就是这种）
     都不存在时退回 ①，让后续 import 报出可读的路径错误。
     """
@@ -82,9 +81,9 @@ OUT_DIR = os.path.abspath(os.environ.get("SW_OUT_DIR") or os.path.join(_ROOT, "o
 for _d in (STATE_DIR, OUT_DIR):
     os.makedirs(_d, exist_ok=True)
 
-# swapi / sw_bridge 通过这两个变量定位根目录与状态目录（与 DSH 同一套约定）
-os.environ.setdefault("DSH_ENGINEERING_ROOT", _ENGINEERING)
-os.environ.setdefault("DSH_STATE_DIR", STATE_DIR)
+# swapi / sw_bridge 通过这两个变量定位根目录与状态目录（与驱动层同一套约定）
+os.environ.setdefault("SWMCP_ENGINEERING_ROOT", _ENGINEERING)
+os.environ.setdefault("SWMCP_STATE_DIR", STATE_DIR)
 # 中文输出在 Windows 上必须显式 UTF-8，否则管道里会 UnicodeEncodeError
 os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -2881,7 +2880,7 @@ class SolidWorksServer:
         return out
 
     def t_run_script(self, a):
-        """逃生舱：直接跑一个用 swapi 写好的建模脚本（与 DSH 的 run 等价）。
+        """逃生舱：直接跑一个用 swapi 写好的建模脚本（与 调用方的 run 等价）。
 
         【2026-11-27 修复】脚本前后各做一次"窗口整理"：
           · 跑之前：把界面推到前台（否则用户全程只看到 WorkBuddy 或白纸）；
@@ -2900,8 +2899,8 @@ class SolidWorksServer:
         env = dict(os.environ)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
-        env["DSH_ENGINEERING_ROOT"] = _ENGINEERING
-        env["DSH_STATE_DIR"] = STATE_DIR
+        env["SWMCP_ENGINEERING_ROOT"] = _ENGINEERING
+        env["SWMCP_STATE_DIR"] = STATE_DIR
         # 【新增 2026-11-28】`python script.py` 只把脚本自身目录放进 sys.path，
         # cwd 不进 —— 于是脚本里 `import swapi` 直接 ModuleNotFoundError
         # （本次建模第一条脚本就死在这）。这里把 tools 目录挂到 PYTHONPATH。
@@ -3165,7 +3164,7 @@ class SolidWorksServer:
                            "force_pid": P("number", "takeover 时指定要结束的残留服务进程 PID"
                                                   "（只接受 sw_mcp_server.py 进程）")})),
             "sw_run_script": (self.t_run_script,
-                              "逃生舱：直接执行一个用 import swapi 写的建模脚本（与 DSH 的 run 等价）。"
+                              "逃生舱：直接执行一个用 import swapi 写的建模脚本（与 调用方的 run 等价）。"
                               "复杂形状在脚本里写比逐条命令更省事。",
                               S({"path": P("string", "脚本路径"),
                                  "args": P("array", "传给脚本的额外参数", items={"type": "string"}),

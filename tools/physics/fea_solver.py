@@ -21,7 +21,7 @@ from typing import Any, Optional
 
 
 # ══ 【BUG-FEA-STRENGTH-1 修复】强度判据基准：脆性材料缺 σy 时改用 σb ═══════
-# 实测崩溃：physics-optimize 处理 DSH_加工头本体（HT200）时
+# 实测崩溃：physics-optimize 处理 SWMCP_加工头本体（HT200）时
 #   fea_solver.py:735 → TypeError: unsupported operand type(s) for /:
 #   'NoneType' and 'float'  → safety_factor 无法计算，防线②整体 UNKNOWN。
 # 缺陷一（直接原因）：兜底写成 `_strength_ref = sigma_y`，而 σy 本就是 None，
@@ -1034,7 +1034,7 @@ def _write_cfx_input(step_path: str, load_case: dict, output_dir: str) -> str:
 
     # 生成 .inp 文件内容（简化）
     inp_content = f"""*HEADING
-DSH Physics-in-the-Loop FEA Input
+Physics-in-the-Loop FEA Input
 *preprint, yes
 *NODE
 1, 0.0, 0.0, 0.0

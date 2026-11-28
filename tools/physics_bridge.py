@@ -2,7 +2,7 @@
 """
 physics_bridge.py — Physics-in-the-Loop 命令行入口
 ====================================================
-DSH 工程模式物理验证子系统的统一命令入口。
+工程模式物理验证子系统的统一命令入口。
 
 用法（直接运行）：
   python physics_bridge.py validate-case <load_case.json>
@@ -41,7 +41,7 @@ if sys.platform == "win32":
 
 # 确保 physics/ 子目录可导入
 _HERE = os.path.dirname(os.path.abspath(__file__))
-# _BASE_DIR = 工程模式 tools 目录。
+# _BASE_DIR = tools 目录。
 # 【修复】此前 _derive_design_params() 读 gate_load_case.json 时引用了
 #   _BASE_DIR，但本模块从未定义它 → 该分支每次都抛 NameError 并被
 #   宽泛的 except 吞掉，导致"从工况读取设计参数"这条路径【静默失效】。
@@ -299,7 +299,7 @@ def cmd_simulate(run_dir: str) -> dict:
 
 
 def _find_output_base() -> str:
-    """定位 output 目录（兼容 DSH preset 和直接运行两种场景）。"""
+    """定位 output 目录（兼容 预设 和直接运行两种场景）。"""
     candidates = [
         os.path.join(_HERE, "..", "..", "output"),          # tools/../../output
         os.path.join(_HERE, "..", "output"),                # physics/../output (when run from physics/)
@@ -1495,7 +1495,7 @@ def _resolve_room_type(room):
     口径：绝不再因为"类型未知"就豁免物理校核）。
     """
     try:
-        _envt = str(os.environ.get("DSH_ROOM_TYPE") or "").strip()
+        _envt = str(os.environ.get("SWMCP_ROOM_TYPE") or "").strip()
         if _envt:
             return _norm_room_type(_envt)
     except Exception:
@@ -1711,7 +1711,7 @@ def cmd_optimize(case_path: str, max_iter: int = 5, room: str = "",
 
     problem_id = lc_result["case"].get("meta", {}).get("problem_id", "UNKNOWN")
     # ── 【Bug④ 修复】房间身份必须在【运行开始前】确定一次，随后全程绑定 ────
-    # 原来每次签凭据都现调 _resolve_defense_room(room)（可能退到 env DSH_ROOM），
+    # 原来每次签凭据都现调 _resolve_defense_room(room)（可能退到 env SWMCP_ROOM），
     #   而 run_id 又只由迭代序号决定 → 两者没有任何绑定关系，房间凭据于是
     #   可能引用到别的房间/历史运行的 run。
     # 现在：本次 optimize 只认一个 _DEFENSE_ROOM；拿不到房间就【不签凭据】
@@ -2271,8 +2271,8 @@ def _emit_domain_attestation(room, dom_result, domain_id="", run_id="",
 
 
 def _resolve_defense_room(room=""):
-    """防线凭据归属房间：显式参数 > 环境变量 DSH_ROOM。"""
-    _r = str(room or "").strip() or str(os.environ.get("DSH_ROOM") or "").strip()
+    """防线凭据归属房间：显式参数 > 环境变量 SWMCP_ROOM。"""
+    _r = str(room or "").strip() or str(os.environ.get("SWMCP_ROOM") or "").strip()
     return _r or None
 
 

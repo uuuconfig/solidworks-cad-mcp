@@ -209,4 +209,4 @@ A：当前版本聚焦单零件建模（`sw_*` 全部作用于活动零件）。
 
 MIT，见 [LICENSE](LICENSE)。
 
-`tools/` 下的 `swapi.py` / `sw_bridge.py` 源自 DSH 工程模式的 SolidWorks 驱动层，本仓库只做发布整理与路径适配，几何实现未改动。
+`tools/` 下的 `swapi.py` / `sw_bridge.py` 是 SolidWorks COM 驱动层，本仓库只做发布整理与路径适配，几何实现未改动。

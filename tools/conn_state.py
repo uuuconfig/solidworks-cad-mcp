@@ -21,7 +21,7 @@
       "流程中做代码判断"根本无从实现。UI、AI、Python 三方必须读同一个文件。
     位置：`_store.state_dir()/connection_state.json`
       —— 与 mode_state.json / workflow_state.json 同一目录，
-         自动跟随 DSH_STATE_DIR / 安装副本优先级，不另造一套约定。
+         自动跟随 SWMCP_STATE_DIR / 安装副本优先级，不另造一套约定。
 
 【2】把【探测到的路径】一并落盘并交给 AI。
     为什么：`swapi.find_sldworks_exe()` 在注册表查不到时会【全盘符扫描】
@@ -101,7 +101,7 @@ def _empty_state():
             "scanned_drives": [],
             "resolved_at": None,
         },
-        # 【自动启动】最近一次「启动」按钮的执行日志（供 UI 展示 + 一键发给 DSH 诊断）
+        # 【自动启动】最近一次「启动」按钮的执行日志（供 UI 展示 + 一键发给 诊断）
         "launch": {
             "sw": None,
             "cad": None,
@@ -182,7 +182,7 @@ def _find_acad_exe():
     """探测 AutoCAD 可执行文件路径。
 
     搜索顺序（最可靠 → 兜底）：
-      ① 环境变量 DSH_ACAD_EXE（用户显式指定，最高优先）
+      ① 环境变量 SWMCP_ACAD_EXE（用户显式指定，最高优先）
       ② 注册表【递归】搜索 AcadLocation（跨任意安装盘/任意目录）
       ③ 运行中进程的可执行路径
       ④ 常见安装目录 × 全部盘符
@@ -209,7 +209,7 @@ def _find_acad_exe():
         （含 "AutoCAD"/"Autodesk" 关键字的一级目录）。
 
     缺陷3（承诺了却没实现的环境变量）：
-      原错误文案写着"可设置环境变量 DSH_SW_EXE / DSH_ACAD_EXE 显式指定
+      原错误文案写着"可设置环境变量 SWMCP_SW_EXE / SWMCP_ACAD_EXE 显式指定
       路径"，但全代码库【没有任何地方读这两个变量】——
       用户照着提示设了也没用。⇒ 修法：本函数与
       `_find_sldworks_exe_env()` 真正读取它们。
@@ -224,7 +224,7 @@ def _find_acad_exe():
     except Exception:
         pass
     # ── ① 环境变量：用户显式指定（最高优先，用于非常规安装）──────────
-    _env = (os.environ.get("DSH_ACAD_EXE") or "").strip().strip('"')
+    _env = (os.environ.get("SWMCP_ACAD_EXE") or "").strip().strip('"')
     if _env:
         for _c in (_env,
                    os.path.join(_env, "acad.exe"),
@@ -1341,8 +1341,8 @@ def summary():
 # 用户诉求原文：
 #   "要不给俩个都搞一个按键，自动启动吧，不然一直点连接启动不了的，
 #    就是启动成不需要 SW 自己跳出来的那种，然后要是报错的话，就贴出错误日志，
-#    然后加上一个按键就是，按了就可以将错误日志直接发给 DSH 内部模型的，
-#    然后 DSH 就可以根据错误日志去找到底是啥情况。"
+#    然后加上一个按键就是，按了就可以将错误日志直接发给 内部模型的，
+#    然后 调用方就可以根据错误日志去找到底是啥情况。"
 #
 # 设计要点：
 #   ① 「连接」= 只探测（安全，默认）；「启动」= 显式启动进程（用户主动点击）。
@@ -1351,7 +1351,7 @@ def summary():
 #      它会 SW_RESTORE + 最大化 主窗口，并【隐藏欢迎页】。
 #   ③ 全流程留日志：每一步（找路径 / 拉起进程 / 等窗口 / 连 COM）都记进
 #      state["launch"][target]，包含 stdout/stderr/returncode/耗时。
-#      失败时 UI 能直接贴出日志，并能一键发给 DSH 模型诊断。
+#      失败时 UI 能直接贴出日志，并能一键发给 模型诊断。
 
 def _log_launch(target, ok, steps, error=None):
     """把一次启动尝试的日志写入状态文件（覆盖上一次）。"""
@@ -1436,10 +1436,10 @@ def launch(target, exe=None, wait_window=120, connect=True):
         _EXE_NAME = {"sw": "SLDWORKS.exe", "cad": "acad.exe",
                      "abaqus": "abaqus.bat / ABQcaeK.exe",
                      "webots": "webots.exe"}
-        _ENV_NAME = {"sw": "DSH_SW_EXE", "cad": "DSH_ACAD_EXE",
-                     "abaqus": "DSH_ABAQUS_EXE", "webots": "DSH_WEBOTS_EXE"}
+        _ENV_NAME = {"sw": "SWMCP_SW_EXE", "cad": "SWMCP_ACAD_EXE",
+                     "abaqus": "SWMCP_ABAQUS_EXE", "webots": "SWMCP_WEBOTS_EXE"}
         _exe_name = _EXE_NAME.get(t, t)
-        _env_name = _ENV_NAME.get(t, "DSH_" + t.upper() + "_EXE")
+        _env_name = _ENV_NAME.get(t, "SWMCP_" + t.upper() + "_EXE")
         _hint_reg = ("· 若软件确实已安装，多为此类情况：注册表里没有完整安装记录，"
                      "或装在【非常规目录】（例如 Z:\\7-Zip\\AutoCAD 2020）。"
                      if t == "cad" else
@@ -1609,7 +1609,7 @@ def launch_log(target):
 
 
 def format_launch_log(target, for_model=True):
-    """把启动日志渲染成【可读文本】，供 UI 展示或直接发给 DSH 模型诊断。
+    """把启动日志渲染成【可读文本】，供 UI 展示或直接发给 模型诊断。
 
     for_model=True 时输出面向模型的诊断材料：包含步骤、错误、环境事实，
     让模型能据此判断"到底是许可证问题还是路径问题还是沙箱问题"。

@@ -179,10 +179,10 @@ MM = 0.001  # 毫米 → 米
 
 
 def vision_shot_dir():
-    """返回"供 DSH 前端识图插件读取"的截图目录（自动探测，可覆盖）。
+    """返回"供 前端识图插件读取"的截图目录（自动探测，可覆盖）。
 
     ── 【连接自检修复】消除硬编码的【作者本机桌面路径】──────────────────
-    原缺陷：三处把路径写死成 `C:\\Users\\j1877\\Desktop\\DSH-Check`
+    原缺陷：三处把路径写死成 `C:\\Users\\j1877\\Desktop\\SWMCP-Check`
       （swapi.screenshot(for_vision=True)、sw_bridge.cmd_vision_fallback、
       cmd_check_vision）。后果：
         · 换一台电脑 / 换用户名 → 目录不存在或不可写，
@@ -190,22 +190,22 @@ def vision_shot_dir():
         · 同步到其它预设副本时还会在别人机器上凭空造目录。
 
     探测顺序（第一个可写者胜出）：
-      1) 环境变量 DSH_VISION_DIR（显式覆盖，最高优先）
-      2) <用户桌面>\\DSH-Check（沿用历史语义，但跟随真实用户名）
+      1) 环境变量 SWMCP_VISION_DIR（显式覆盖，最高优先）
+      2) <用户桌面>\\SWMCP-Check（沿用历史语义，但跟随真实用户名）
       3) <工具目录>\\vision_shots（桌面不可写时的兜底）
 
     Returns: 绝对路径（已确保存在）。
     """
     import tempfile as _tempfile
     cands = []
-    _env = (os.environ.get("DSH_VISION_DIR") or "").strip()
+    _env = (os.environ.get("SWMCP_VISION_DIR") or "").strip()
     if _env:
         cands.append(_env)
     # ② 用户桌面（用 USERPROFILE 推导，不再写死用户名）
     try:
         _home = os.path.expanduser("~")
         if _home and _home != "~":
-            cands.append(os.path.join(_home, "Desktop", "DSH-Check"))
+            cands.append(os.path.join(_home, "Desktop", "SWMCP-Check"))
     except Exception:
         pass
     # ③ 工具目录兜底（一定存在且通常可写）
@@ -223,7 +223,7 @@ def vision_shot_dir():
         except Exception:
             continue
     # 全失败 → 退回系统临时目录（绝不返回 None）
-    _fallback = os.path.join(_tempfile.gettempdir(), "DSH-Check")
+    _fallback = os.path.join(_tempfile.gettempdir(), "SWMCP-Check")
     try:
         os.makedirs(_fallback, exist_ok=True)
     except Exception:
@@ -509,7 +509,7 @@ def find_sldworks_exe():
     """【B1修复】定位 SLDWORKS.exe 真实路径。
 
     搜索顺序（从最可靠到兜底）：
-      0. 环境变量 DSH_SW_EXE（用户显式指定，最高优先）
+      0. 环境变量 SWMCP_SW_EXE（用户显式指定，最高优先）
       1. 注册表 FullName（安装程序写入的绝对路径）
       2. 注册表 InstallDir 下的 SLDWORKS.exe
       3. 所有盘符的常见安装目录（含 Program Files\\SOLIDWORKS Corp*）
@@ -518,9 +518,9 @@ def find_sldworks_exe():
 
     ── 【连接区修复 · 兑现环境变量承诺】──────────────────────────────────
     实测事故：连接区启动失败的提示写着
-      "可设置环境变量 DSH_SW_EXE 显式指定路径"，
+      "可设置环境变量 SWMCP_SW_EXE 显式指定路径"，
     但全代码库【没有任何地方读取该变量】—— 用户照做也无效，属空头承诺。
-    现真正支持：DSH_SW_EXE 可指向 exe 本身或其所在目录。
+    现真正支持：SWMCP_SW_EXE 可指向 exe 本身或其所在目录。
     """
     # 0) 本机设置 settings.json 的 sw_exe（设置页「工程环境检查」里指定）
     #    ── 【换机事故修复】设置里存的值带"机器指纹"，换电脑自动忽略；
@@ -533,7 +533,7 @@ def find_sldworks_exe():
     except Exception:
         pass
     # 0b) 环境变量显式指定（最高优先，用于非常规安装位置）
-    _env = (os.environ.get("DSH_SW_EXE") or "").strip().strip('"')
+    _env = (os.environ.get("SWMCP_SW_EXE") or "").strip().strip('"')
     if _env:
         for _c in (_env,
                    os.path.join(_env, "SLDWORKS.exe"),
@@ -816,7 +816,7 @@ def list_material_databases():
 #   现在改为【运行时从外部 JSON 合并】，与 physics/material_db 共用同一份
 #   数据源（tools/physics/gb_materials.json），保证两处口径永远一致。
 #
-# 数据来源：tools/physics/gb_materials.json（或环境变量 DSH_GB_MATERIALS）
+# 数据来源：tools/physics/gb_materials.json（或环境变量 SWMCP_GB_MATERIALS）
 # 未导入时：国标牌号查不到 -> 如实报"未收录"，绝不猜数值。
 COMMON_MATERIALS = {
     # ── 国标牌号（【原有数据，恢复】只登记密度与别名）────────────────────
@@ -909,7 +909,7 @@ def _gb_json_candidates():
     """国标材料 JSON 的候选路径（与 physics/material_db 同序）。"""
     _here = os.path.dirname(os.path.abspath(__file__))
     _c = []
-    _env = (os.environ.get("DSH_GB_MATERIALS") or "").strip()
+    _env = (os.environ.get("SWMCP_GB_MATERIALS") or "").strip()
     if _env:
         _c.append(_env)
     _c.append(os.path.join(_here, "physics", "gb_materials.json"))
@@ -1088,7 +1088,7 @@ def _load_gb_into_common_materials(force=False):
             continue
     if not _res["ok"] and not _res["error"]:
         _res["error"] = ("未找到国标材料数据文件；请把它放到 %s"
-                         "（或设 DSH_GB_MATERIALS 指向它）"
+                         "（或设 SWMCP_GB_MATERIALS 指向它）"
                          % os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                         "physics", "gb_materials.json"))
     _res["done"] = True
@@ -1229,7 +1229,7 @@ def default_material_unavailable_error():
         "那会造成「图纸写国标、零件是另一种材料」，强度校核基准整体错位。\n"
         "可执行路径（任选其一）：\n"
         "  ① 导入国标数据（推荐，一次到位）：把 gb_materials.json 放到 "
-        "%s 之一，或设环境变量 DSH_GB_MATERIALS 指向它，"
+        "%s 之一，或设环境变量 SWMCP_GB_MATERIALS 指向它，"
         "然后调用 swapi.gb_materials_status() 确认 loaded=True；\n"
         "  ② 显式登记该牌号：swapi.save_custom_material('Q235', "
         "density_kg_m3=7850, e_mpa=206000, yield_mpa=235, uts_mpa=375)；\n"
@@ -1770,12 +1770,12 @@ def default_part_material():
     """【BUG-05 二次修复】解析本次建模应使用的默认材料。
 
     优先级：
-      ① 环境变量 DSH_PART_MATERIAL（用户/编排显式指定，最高优先）
+      ① 环境变量 SWMCP_PART_MATERIAL（用户/编排显式指定，最高优先）
       ② 门禁落盘工况里的设计材料（gate_load_case.json）
       ③ 内置兜底 DEFAULT_PART_MATERIAL（Q235 钢）
     """
     try:
-        env = os.environ.get("DSH_PART_MATERIAL")
+        env = os.environ.get("SWMCP_PART_MATERIAL")
         if env and str(env).strip():
             return str(env).strip()
     except Exception:
@@ -1802,7 +1802,7 @@ def resolve_default_material_or_raise(material=None, density=None):
         **绝不**返回一个"看起来能用、实际防线不认"的名字。
 
     优先级（与既有文档一致）：
-      显式 material 参数 > DSH_PART_MATERIAL 环境变量
+      显式 material 参数 > SWMCP_PART_MATERIAL 环境变量
       > gate_load_case.json 材料 > DEFAULT_PART_MATERIAL(Q235)
 
     Args:
@@ -1825,11 +1825,11 @@ def resolve_default_material_or_raise(material=None, density=None):
         _src = "explicit(new_part material=)"
     else:
         try:
-            _env = (os.environ.get("DSH_PART_MATERIAL") or "").strip()
+            _env = (os.environ.get("SWMCP_PART_MATERIAL") or "").strip()
         except Exception:
             _env = ""
         if _env:
-            _nm, _src = _env, "env(DSH_PART_MATERIAL)"
+            _nm, _src = _env, "env(SWMCP_PART_MATERIAL)"
         else:
             _lc = _material_from_load_case()
             if _lc:
@@ -3333,10 +3333,10 @@ def _disable_snapping(sw):
 #   ⚠️ 历史误值：本段曾写 swEndCondThroughAllBoth = 2，2 实为
 #      swEndCondThroughNext（切到下一面就停）—— 详见下方 SW_END_* 块。
 # ══ 【枚举订正 · 2026-11-11】按官方 swEndConditions_e 原文重写 ═══════════
-# 现场现象：cut(through=True) 在双环辐板（DSH_大齿轮）上孔【不贯穿】，体积
+# 现场现象：cut(through=True) 在双环辐板（SWMCP_大齿轮）上孔【不贯穿】，体积
 #   实测 1214042.68 mm³ vs 期望 809621.02 mm³（偏差 49.95%），self_check FAIL。
 #   证据：C:\Users\j1877\Desktop\test\20261111_131815_580E38FA\reports\
-#         DSH_大齿轮.self_check.json
+#         SWMCP_大齿轮.self_check.json
 # 根因：本块原把「双向贯穿」写成 2，而官方 2 是 swEndCondThroughNext
 #   （沿方向切到【下一个面】就停）。辐板是双环薄壁，"到下一面就停"正好
 #   停在环间空腔，于是孔只切掉一小段 —— 结构上完全解释得通。
@@ -3900,10 +3900,10 @@ _PLANES = ("Front Plane", "Top Plane", "Right Plane",
 # 默认保持用户偏好"实时看到建模过程"（solidworks-modeling.md §0.2）。
 # 但多房间/排队建模时，可见窗口 + 人工操作会打断 COM（用户点 SW、弹保存框
 #   → RPC_E_CALL_REJECTED → 小屋改脚本重跑）；此时可 opt-in 无头模式：
-#       DSH_SW_VISIBLE=0   （或 false/no/off/hidden/headless）
+#       SWMCP_SW_VISIBLE=0   （或 false/no/off/hidden/headless）
 # 无头模式下：连接后隐藏窗口、不做每步置前/可视化、bring_to_front 不再弹窗。
 # 注意：这是"可配置"，不是强制隐藏 —— 用户明确要求可视化时保持默认。
-_VIS_ENV = (os.environ.get("DSH_SW_VISIBLE") or "").strip().lower()
+_VIS_ENV = (os.environ.get("SWMCP_SW_VISIBLE") or "").strip().lower()
 HEADLESS_MODE = _VIS_ENV in ("0", "false", "no", "off", "hidden", "headless")
 VISUAL_MODE = not HEADLESS_MODE
 # ── 无头模式的【官方正确姿势】（重要，别再自己发明）────────────────────
@@ -4130,7 +4130,7 @@ def present_window(m=None, zoom=True, maximize=True):
 # 解法：把"我建过哪些文档"落到 STATE_DIR 的 JSON 里（跨进程、跨 MCP 会话），
 #   清理时【只关登记过且没被保留的】，绝不动用户自己打开的文件。
 def _owned_registry_path():
-    base = (os.environ.get("DSH_STATE_DIR")
+    base = (os.environ.get("SWMCP_STATE_DIR")
             or os.path.join(os.path.expanduser("~"), ".swapi_state"))
     try:
         os.makedirs(base, exist_ok=True)
@@ -4304,10 +4304,10 @@ def _force_activate_sw_window(hwnd=None, tries=3):
     """【Bug7 修复】强制把 SolidWorks 窗口真正激活到前台，并【验证】是否成功。
 
     背景问题：
-      sw_bridge 报 screenshot.ok=true，但截图内容其实是 DSH Web GUI 的旧画面 ——
+      sw_bridge 报 screenshot.ok=true，但截图内容其实是 宿主 Web GUI 的旧画面 ——
       因为 SetForegroundWindow 在 Windows 上会因"前台锁"(foreground lock)
       静默失败：调用不报错，但窗口根本没到前台，于是抓屏抓到的是屏幕上
-      原本摆在前面的 DSH 窗口。截图"成功"但不可作验收依据。
+      原本摆在前面的 宿主窗口。截图"成功"但不可作验收依据。
 
     修复做法（多手段组合 + 结果校验）：
       1. 若窗口最小化先 SW_RESTORE；
@@ -4474,7 +4474,7 @@ def get_sw():
     #   本模块 65 处用到 SelectByID2（选基准面/选面/选草图段），把文档也设为
     #   invisible 会让这些路径失败。因此这里只做"应用窗口隐藏"，并允许
     #   HEADLESS_DOCS_VISIBLE=False 时才真正把文档隐藏（默认不隐藏）。
-    #   若某机器上无头仍导致选面失败 → 设 DSH_SW_VISIBLE=1 恢复可见即可。
+    #   若某机器上无头仍导致选面失败 → 设 SWMCP_SW_VISIBLE=1 恢复可见即可。
     if HEADLESS_MODE:
         # ── 【D2 修复·官方配方】按 Keep SOLIDWORKS Invisible 示例的顺序：
         #   ① UserControl=False（否则 Visible=False 会被 SW 直接忽略）
@@ -4665,7 +4665,7 @@ def _reject_failed_part(target, out, stage="save"):
     try:
         import task_workspace as _tw
         _wd = None
-        for _k in ("DSH_TASK_WORK_DIR", "DSH_WORK_DIR"):
+        for _k in ("SWMCP_TASK_WORK_DIR", "SWMCP_WORK_DIR"):
             _v = (os.environ.get(_k) or "").strip()
             if _v and os.path.isdir(_v):
                 _wd = _v
@@ -4975,9 +4975,9 @@ def new_part(sw=None, material=None, density=None):
     #   · 带文件路径的文档 = 别人（或本脚本之前）的成果 → 【绝不关闭】；
     #   · 无路径的未命名文档（零件1/零件2…）= 本轮被中断留下的垃圾 → 关掉，
     #     但即使关闭失败也只告警，不中断新建。
-    # 需要旧行为（单线程独占 SW）时设 DSH_SW_CLOSE_ALL_ON_NEW=1。
+    # 需要旧行为（单线程独占 SW）时设 SWMCP_SW_CLOSE_ALL_ON_NEW=1。
     import os as _os_np
-    _close_all = str(_os_np.environ.get("DSH_SW_CLOSE_ALL_ON_NEW") or "").strip().lower()
+    _close_all = str(_os_np.environ.get("SWMCP_SW_CLOSE_ALL_ON_NEW") or "").strip().lower()
     _keep_named = not (_close_all in ("1", "true", "yes", "on"))
     _closed = []
     _kept = []
@@ -5086,7 +5086,7 @@ def new_part(sw=None, material=None, density=None):
     # 原缺陷：材质来源不透明 —— 调用方无法区分"我显式传的 PETG 生效了"还是
     #   "被 load_case 里的 6061-T6 覆盖了"。实测需要这种可追溯性来排查
     #   "图纸材料 vs 实际材料"不一致。
-    # 优先级（与文档一致）：显式 material 参数 > DSH_PART_MATERIAL 环境变量
+    # 优先级（与文档一致）：显式 material 参数 > SWMCP_PART_MATERIAL 环境变量
     #   > gate_load_case.json 材料 > DEFAULT_PART_MATERIAL。
     # ── 【F-05 修复】统一由 resolve_default_material_or_raise 裁定 ──────────
     # 原实现分三路各自写 _pending_material，且【不校验合法性】：
@@ -5722,7 +5722,7 @@ def mate_entity_name(entity, component=None, assembly=None):
 
     Args:
         entity: 实体名（面名/基准面名，如 "Face2" / "Front Plane"）。
-        component: 零部件实例名（"DSH_底座-1"）或装配体名之一段。
+        component: 零部件实例名（"SWMCP_底座-1"）或装配体名之一段。
         assembly: 装配体名（可省略 → 退化成两段式，SW 亦接受）。
     Returns: str（去空白；缺 entity 时返回空串，让调用方判空而不是传 "None@"）。
     """
@@ -5754,7 +5754,7 @@ def mate_name_is_qualified(name):
     """名字是否是装配体可用的"合格"配合参考名（报告 3）。
 
     合格 = 至少两段（实体@实例），且每段非空。
-    单段名（"Face2" / "DSH_底座"）在装配体里【不保证】选得中 —— 门禁据此
+    单段名（"Face2" / "SWMCP_底座"）在装配体里【不保证】选得中 —— 门禁据此
     给出可操作提示，而不是等到选择集为 0 才一头雾水。
     """
     _segs = mate_name_segments(name)
@@ -6935,8 +6935,8 @@ class SWModel:
                 #   而宿主 /defense/sign 会用 ROOM_RE 校验 room，空串直接判
                 #   "bad room" → 材料凭据永远签不出来（表现为
                 #   "宿主签发端点无响应"，因为请求根本没被受理）。
-                # 房间来源优先级：环境变量 DSH_ROOM > 显式参数。
-                "room": (os.environ.get("DSH_ROOM") or "").strip(),
+                # 房间来源优先级：环境变量 SWMCP_ROOM > 显式参数。
+                "room": (os.environ.get("SWMCP_ROOM") or "").strip(),
                 "part_path": target,
                 "applied_name": _att_info.get("applied_name"),
                 "density_kg_m3": _att_info.get("density_kg_m3"),
@@ -7806,7 +7806,7 @@ class SWModel:
         # 原实现自带一套 endswith / split 比对：
         #   _material_names_match() 是【两套口径】。实测缺陷（真实运行 T04c C4）：
         #     set_custom_material("PETG") 落地后 SW 回读
-        #       "DSH_PETG|PETG|9001"  → split("|")[-1] = "9001" ≠ "petg"
+        #       "SWMCP_PETG|PETG|9001"  → split("|")[-1] = "9001" ≠ "petg"
         #     于是 sw_internal_matches_request=false，而本函数仍然返回 ok:true。
         #   这正是 S-15「假 ok」：凭据自报成功、底层不一致。
         # 现在统一用 _material_names_match()（候选集合比对），
@@ -8206,7 +8206,7 @@ class SWModel:
     def bring_to_front(self):
         """把 SolidWorks 主窗口调到前台（保持最大化），隐藏欢迎页。
 
-        【D2 修复】无头模式（DSH_SW_VISIBLE=0）下不做任何置前/显隐操作，
+        【D2 修复】无头模式（SWMCP_SW_VISIBLE=0）下不做任何置前/显隐操作，
         避免把排队建模时的窗口重新弹出来、打断 COM。
         """
         if HEADLESS_MODE:
@@ -8277,15 +8277,15 @@ class SWModel:
           文件前两字节 42 4D = "BM"（合法 BMP）。
         结论：SaveBMP 是真正的【后台渲染】，与窗口是否前台/最小化无关。
 
-        原实现走"抓屏 + 强制激活窗口"，在 DSH Web GUI 抢前台时必然失败
-        （现场症状：visual_check 截图失败、stdout 为空、抓到的是 DSH 画面）。
+        原实现走"抓屏 + 强制激活窗口"，在 宿主 Web GUI 抢前台时必然失败
+        （现场症状：visual_check 截图失败、stdout 为空、抓到的是 宿主画面）。
         现在改为：
           ① 首选 SaveBMP（后台、稳定、不需要 SetForegroundWindow）；
           ② 只有 SaveBMP 不可用（老版本/无 SaveBMP）才回落到原抓屏路径。
 
         Args:
             path: 截图保存路径，默认保存到工具目录
-            for_vision: 是否用于 Vision 识别，是则保存到 DSH-Check 目录便于前端读取
+            for_vision: 是否用于 Vision 识别，是则保存到 SWMCP-Check 目录便于前端读取
             tag: 【A-91 修复】文件名标签（如零件名 / 房间名），用于区分多次截图
             for_part: 【A-91 修复】被拍零件的路径或名字；未给 tag 时用它推导标签
 
@@ -8319,7 +8319,7 @@ class SWModel:
                 _tag, _ts.strftime("%Y%m%d-%H%M%S"),
                 int((_ts.time() % 1) * 1000), os.getpid())
             if for_vision:
-                # 供 DSH 前端识图插件读取（【连接自检修复】不再硬编码作者桌面）
+                # 供 前端识图插件读取（【连接自检修复】不再硬编码作者桌面）
                 path = os.path.join(vision_shot_dir(), _name)
             else:
                 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), _name)
@@ -8341,9 +8341,9 @@ class SWModel:
             if target is None:
                 return {"ok": False, "error": "SolidWorks main window not found"}
 
-            # ── 【Bug7 修复】必须真正激活 SW 窗口，否则抓到的是 DSH GUI 旧画面 ──
+            # ── 【Bug7 修复】必须真正激活 SW 窗口，否则抓到的是 宿主 GUI 旧画面 ──
             # 原实现只调 setForegroundWindow 且不校验 —— Windows 前台锁会让它
-            # 静默失败，于是抓屏抓到屏幕上原本在前面的 DSH Web GUI，
+            # 静默失败，于是抓屏抓到屏幕上原本在前面的 宿主 Web GUI，
             # 却仍返回 ok=true，被误当作"当前 SW 窗口"的验收证据。
             act = _force_activate_sw_window(target, tries=3)
             if not act.get("ok"):
@@ -8351,7 +8351,7 @@ class SWModel:
                 _allow = (os.environ.get("SWAPI_ALLOW_UNVERIFIED_SHOT") or "").strip() in ("1", "true", "yes")
                 if not _allow:
                     return {"ok": False,
-                            "error": ("无法把 SolidWorks 窗口激活到前台，截图不可信（可能抓到 DSH GUI）。"
+                            "error": ("无法把 SolidWorks 窗口激活到前台，截图不可信（可能抓到 宿主 GUI）。"
                                       "原因: %s" % act.get("reason")),
                             "activation": act,
                             "hint": ("请确认 SW 窗口未被最小化/未被其他窗口遮挡；"
@@ -9680,7 +9680,7 @@ class SWModel:
                 _nm = self._remember_sketch_name()
                 self._sketch_area_mm2 = 0.0
                 self._sketch_axis_offset_mm = float(z)
-                if os.environ.get("DSH_SWAPI_DEBUG"):
+                if os.environ.get("SWMCP_SWAPI_DEBUG"):
                     print(u"[swapi][DBG] begin_sketch_on_face(%s,%s,%s) 策略1box -> 激活草图=%s"
                           % (x, y, z, _nm))
                 return self
@@ -9726,7 +9726,7 @@ class SWModel:
                 self._normal_to("*Front")
                 self._remember_sketch_name()
                 self._sketch_axis_offset_mm = float(z)
-                if os.environ.get("DSH_SWAPI_DEBUG"):
+                if os.environ.get("SWMCP_SWAPI_DEBUG"):
                     print(u"[swapi][DBG] begin_sketch_on_face(%s,%s,%s) 策略2ray -> 激活草图=%s"
                           % (x, y, z, self._active_sketch_name))
                 # 【Bug T1 修复】从所选平面读法向轴，供 cut() 精确计算贯穿长度
@@ -12430,8 +12430,8 @@ class SWModel:
 
         def _try_cut(sig_name, args, note=""):
             """尝试一种签名并做结果校验。返回 (feat|None, reason)"""
-            # 【Bug T1 诊断】DSH_SWAPI_DEBUG=1 时输出每次尝试前的选择现场
-            if os.environ.get("DSH_SWAPI_DEBUG"):
+            # 【Bug T1 诊断】SWMCP_SWAPI_DEBUG=1 时输出每次尝试前的选择现场
+            if os.environ.get("SWMCP_SWAPI_DEBUG"):
                 try:
                     _sm_dbg = self.model.SelectionManager
                     _n_dbg = int(_sm_dbg.GetSelectedObjectCount2(-1))
@@ -12641,7 +12641,7 @@ class SWModel:
         # ══ 【Sd 位修复 · 2026-11-11】候选链补第 6 元 sd ══════════════════
         # 现场现象/根因/判据见 _cut_args() 文档串「Sd 位修复 · 2026-11-11」。
         # 要点：双向贯穿必须 Sd=False（双端），否则 SW 只按单端解释 T1，T2
-        #   被忽略 → 双环辐板上孔不贯穿（DSH_大齿轮 体积偏差 49.95%）。
+        #   被忽略 → 双环辐板上孔不贯穿（SWMCP_大齿轮 体积偏差 49.95%）。
         # 因此候选链改为 6 元组 (label, T1, T2, d1, d2, sd)：
         #   · 贯穿类候选：through_both → Sd=False（真双向）；否则 Sd=True；
         #   · (c) 大深度盲孔语义保留 Sd=True，行为与修复前完全一致（兜底不变）。
@@ -12719,10 +12719,10 @@ class SWModel:
             顺序一旦漂移 _args_in_official_order 会当场抛错，不再静默错位。
 
             ── 【Sd 位修复 · 2026-11-11】第 1 位 Sd 不能恒 True ──────────
-            现场现象：双环辐板（DSH_大齿轮）上 cut(through=True) 孔不贯穿，
+            现场现象：双环辐板（SWMCP_大齿轮）上 cut(through=True) 孔不贯穿，
               体积偏差 49.95%（1214042.68 vs 期望 809621.02 mm³），
               self_check FAIL。证据：
-              test/20261111_131815_580E38FA/reports/DSH_大齿轮.self_check.json
+              test/20261111_131815_580E38FA/reports/SWMCP_大齿轮.self_check.json
             根因：官方 Sd 语义是「True = 单端切除，False = 双端切除」。
               本函数此前恒传 True，于是 SW 按【单端】解释 T1/D1，
               T2/D2（含双向贯穿）被整体忽略 —— 双向贯穿在物理上不可能生效，
@@ -13904,7 +13904,7 @@ class SWModel:
           与 verify_assembly_placement（本就接受名字）口径不一致。
         修复判据：先 model.GetComponentByName(name)（官方单参数 API，最快），
           失败再遍历 GetComponents(False) 按 Name2 精确匹配，最后退到
-          Name 属性与【唯一前缀】匹配（"DSH_底座" → "DSH_底座-1"）。
+          Name 属性与【唯一前缀】匹配（"SWMCP_底座" → "SWMCP_底座-1"）。
           仍找不到就返回 (None, 原因) —— 由调用方给出结构化失败，绝不抛。
         Returns: (component|None, how:str)
         """
@@ -13988,7 +13988,7 @@ class SWModel:
         本方法把该验收流程做成一条命令，便于每次改动后回归：
 
             m = swapi.new_assembly()
-            m.self_test_assembly_placement(r"...\DSH_车架底板.SLDPRT", (113, 0, 0))
+            m.self_test_assembly_placement(r"...\SWMCP_车架底板.SLDPRT", (113, 0, 0))
             # -> {"ok": True/False, "steps": {...}}
 
         步骤：
@@ -14117,7 +14117,7 @@ class SWModel:
             _spec = comp.get("component", comp.get("name"))
             if _spec is None:
                 out["error"] = "组件字典缺少 component/name 字段"
-                out["hint"] = "传 {'component': 'DSH_底座-1'} 或直接用组件名。"
+                out["hint"] = "传 {'component': 'SWMCP_底座-1'} 或直接用组件名。"
                 return out
             comp = _spec
         if isinstance(comp, str):
@@ -14134,7 +14134,7 @@ class SWModel:
             if _resolved is None:
                 out["error"] = "按名称找不到组件: %s" % _want
                 out["hint"] = ("用 list_components() 查看可用组件名；"
-                               "组件名通常是 'DSH_底座-1' 这样的 Name2。"
+                               "组件名通常是 'SWMCP_底座-1' 这样的 Name2。"
                                "解析明细：%s" % (_how,))
                 out["name"] = _want
                 return out
@@ -14191,8 +14191,8 @@ class SWModel:
         一路跑到干涉检查和出图才炸。本方法就是那道【验收闸门】：
 
             r = m.verify_assembly_placement([
-                    ("DSH_底座-1", 0, 0, 20),
-                    ("DSH_立柱-1", 0, 0, 125),
+                    ("SWMCP_底座-1", 0, 0, 20),
+                    ("SWMCP_立柱-1", 0, 0, 125),
                 ])
             if not r["assembly_ok"]:
                 raise RuntimeError(r["verdict"])     # 绝不许继续出图
@@ -14207,7 +14207,7 @@ class SWModel:
 
         Args:
             expectations: [(组件名或组件对象, x, y, z), ...]（mm）
-                组件名按 Name2 精确匹配，其次按前缀匹配（"DSH_底座-1"）。
+                组件名按 Name2 精确匹配，其次按前缀匹配（"SWMCP_底座-1"）。
             tol_mm: 位置容差（mm），默认 ASSEMBLY_POS_TOL_MM
             units: "mm"/"m"
             auto_fix: True 时对未达标的组件尝试 set_component_transform
@@ -14246,7 +14246,7 @@ class SWModel:
             for c in clist:            # ① 精确名
                 if self._component_display_name(c) == _t:
                     return c
-            for c in clist:            # ② 前缀名（"DSH_底座" → "DSH_底座-1"）
+            for c in clist:            # ② 前缀名（"SWMCP_底座" → "SWMCP_底座-1"）
                 _n = self._component_display_name(c) or ""
                 if _n.startswith(_t):
                     return c
@@ -14539,7 +14539,7 @@ class SWModel:
           通过修改配合值来移动它。
 
         Args:
-            comp_name: 组件名（如 "DSH_底座-1"）
+            comp_name: 组件名（如 "SWMCP_底座-1"）
             ref_plane: 参考基准面名，默认 Front Plane
             distance_mm: 距离配合的数值（mm）
             mate_type: "distance"(距离) / "coincident"(重合)
@@ -15136,7 +15136,7 @@ class SWModel:
 
         spec 支持四种写法（都来自现场脚本的真实用法）：
           ① "Front Plane" / "上视基准面" → 按 PLANE 选（基准面配合）
-          ② "DSH_底座-1"                → 该组件面积最大的平面（最常用）
+          ② "SWMCP_底座-1"                → 该组件面积最大的平面（最常用）
           ③ {"component": "X", "face_index": n} → 指定组件的第 n 个平面
           ④ {"type": "FACE", "at": [x,y,z]}     → 按坐标射线选面
           ⑤ {"type": "PLANE", "name": "..."}     → 显式基准面
@@ -15230,7 +15230,7 @@ class SWModel:
     #    ① 可用 → CreateMateData(type) → 设属性 → CreateMate(md)   【主路径】
     #    ② 不可用 / ① 失败 → 晚期 AddMate5(15 参，ErrorStatus 用 VARIANT ByRef)
     #    ③ 仍失败 → AddMate3(14 参)（老版本）、CreateMate(None)（占位形态）
-    #    ④ 仍失败 → RunMacro2 宏兜底（仅当显式给了 DSH_MATE_MACRO 且是真 .swp）
+    #    ④ 仍失败 → RunMacro2 宏兜底（仅当显式给了 SWMCP_MATE_MACRO 且是真 .swp）
     #  每一次尝试都把"用了哪一层 + 失败的 API + 错误码"写进
     #  self._last_mate_diag，供 create_mate / 门禁 / 报告如实回显 ——
     #  绝不"拿到对象就算成功"，也绝不把失败说成成功。
@@ -15502,7 +15502,7 @@ class SWModel:
         #  宏在 SW 自己进程内跑，等于早期绑定，ByRef 全自动 —— 是 API 全部
         #  不可用时唯一还能"真建配合"的路。但有三条硬约束，任何一条不满足
         #  都【不该尝试】（否则会把 COM 线程挂死）：
-        #    · 必须显式配置宏路径（环境变量 DSH_MATE_MACRO），绝不臆造路径；
+        #    · 必须显式配置宏路径（环境变量 SWMCP_MATE_MACRO），绝不臆造路径；
         #    · .swp 必须是二进制 OLE 复合文档（手写文本改名 → 模态框无限卡死）；
         #    · ModuleName 是 `<文件名>1`，优先用 GetMacroMethods 拿真名。
         _macro = self._run_mate_macro(_mt, _align, _d, _a)
@@ -15617,17 +15617,17 @@ class SWModel:
              模态框并**无限期挂住 COM 线程**。因此这里先检查文件头是不是
              OLE2 复合文档签名 `D0 CF 11 E0 A1 B1 1A E1`，不是就【拒绝调用】。
 
-        安全约束：宏路径只能由环境变量 `DSH_MATE_MACRO` 显式给出，绝不猜路径、
+        安全约束：宏路径只能由环境变量 `SWMCP_MATE_MACRO` 显式给出，绝不猜路径、
         绝不生成临时宏（生成出来的必然不是 OLE 复合文档，会挂死进程）。
 
         Returns: dict|None —— None 表示"没有配置宏 / 前置条件不满足，未尝试"。
         """
-        _path = (os.environ.get("DSH_MATE_MACRO") or "").strip()
+        _path = (os.environ.get("SWMCP_MATE_MACRO") or "").strip()
         if not _path:
             return None
         if not os.path.isfile(_path):
             return {"ok": False, "macro": _path,
-                    "error": "DSH_MATE_MACRO 指向的文件不存在: %s" % _path}
+                    "error": "SWMCP_MATE_MACRO 指向的文件不存在: %s" % _path}
         # ③ 二进制 OLE 复合文档签名校验（防模态框挂死）
         try:
             with open(_path, "rb") as _f:
@@ -15703,7 +15703,7 @@ class SWModel:
                 （枚举表见 _MATE_TYPE_E，来源 swconst.tlb 实测）
             entities: 恰好 2 个配合参考（顺序不限）。每个元素支持：
                 · 基准面名 "Front Plane" / "上视基准面"
-                · 组件名 "DSH_底座-1"（自动取其最大平面）
+                · 组件名 "SWMCP_底座-1"（自动取其最大平面）
                 · {"component": "X"} / {"type":"FACE","at":[x,y,z]} /
                   {"type":"PLANE","name":"Front Plane"}
                 · 面对象 / 组件对象本身
@@ -15732,8 +15732,8 @@ class SWModel:
             if len(_ents) < 2 and _mt != 16:
                 out["error"] = ("entities 需要 2 个配合参考，当前 %d 个"
                                 % len(_ents))
-                out["hint"] = ("例：create_mate('distance', ('DSH_底座-1', "
-                               "'DSH_上盖-1'), distance_mm=10)")
+                out["hint"] = ("例：create_mate('distance', ('SWMCP_底座-1', "
+                               "'SWMCP_上盖-1'), distance_mm=10)")
                 return out
             try:
                 self._activate_self()
@@ -15947,7 +15947,7 @@ class SWModel:
 
         Args:
             mate_type: 配合类型字符串，见下方 MATE_TYPES；或直接传 SW 枚举 int
-            comp1, comp2: 两个组件名（如 "DSH_底座-1"）。可传 None 表示参考基准面
+            comp1, comp2: 两个组件名（如 "SWMCP_底座-1"）。可传 None 表示参考基准面
             align: 对齐方式 0=同向 1=反向 2=对齐
             flip: 是否反转配合方向
             distance_mm: 距离配合的数值（mm）
@@ -17231,7 +17231,7 @@ class SWModel:
                 _t = str(target)
                 for c in clist:
                     _n = _name_of(c) or ""
-                    # 组件名形如 "DSH_车轮-1"；按前缀匹配
+                    # 组件名形如 "SWMCP_车轮-1"；按前缀匹配
                     if _n == _t or _n.startswith(_t):
                         comp = c
                         break
@@ -17324,7 +17324,7 @@ class SWModel:
 
         ── 【真实情景修复·SW2025】Extension.SaveAs(path, 0, 1, ...) 在本机
         对装配体(.sldasm)抛 com_error(-2147352571 '类型不匹配')，对零件也可能
-        静默不写。真机实测对照（DSH_机械臂总装 + 零件）：
+        静默不写。真机实测对照（SWMCP_机械臂总装 + 零件）：
           · Extension.SaveAs(path, 0, 1, None, errs, warns) -> 装配体 类型不匹配
           · Extension.SaveAs(path, 2, 1, None, errs, warns) -> 装配体 类型不匹配
           · model.SaveAs3(path, 0, 2)                        -> 装配体/零件 均 rc=0、文件落盘 ✅

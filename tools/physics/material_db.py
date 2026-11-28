@@ -88,7 +88,7 @@ PLASTICS = {
 #   现在改为【从外部 JSON 导入】——数据来源可查、可替换、可版本管理。
 #
 # 数据文件位置（按优先级查找，找到即用）：
-#   ① 环境变量 DSH_GB_MATERIALS 指向的文件
+#   ① 环境变量 SWMCP_GB_MATERIALS 指向的文件
 #   ② <本文件目录>/gb_materials.json
 #   ③ <工程模式根>/tools/gb_materials.json
 #   ④ <本文件目录>/rules/gb_materials.json
@@ -126,11 +126,11 @@ def _gb_candidate_paths():
     """国标材料 JSON 的候选路径（按优先级）。"""
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _cands = []
-    _env = (_os.environ.get("DSH_GB_MATERIALS") or "").strip()
+    _env = (_os.environ.get("SWMCP_GB_MATERIALS") or "").strip()
     if _env:
         _cands.append(_env)
     _cands.append(_os.path.join(_here, "gb_materials.json"))
-    # 工程模式根（tools/gb_materials.json）：本文件在 <root>/tools/physics/
+    # 工程根（tools/gb_materials.json）：本文件在 <root>/tools/physics/
     _cands.append(_os.path.abspath(_os.path.join(_here, "..", "gb_materials.json")))
     _cands.append(_os.path.join(_here, "rules", "gb_materials.json"))
     return _cands
@@ -194,7 +194,7 @@ def _load_gb_materials():
     # 没找到任何数据文件
     if GB_MATERIALS_ERROR is None:
         GB_MATERIALS_ERROR = ("未找到国标材料数据文件。请把你的 GB 材料 JSON 放到：%s "
-                              "（或设置环境变量 DSH_GB_MATERIALS 指向它）"
+                              "（或设置环境变量 SWMCP_GB_MATERIALS 指向它）"
                               % _gb_candidate_paths()[1])
 
 
